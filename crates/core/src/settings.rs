@@ -16,6 +16,8 @@ pub struct AppSettings {
     pub show_experimental: bool,
     #[serde(default = "default_true")]
     pub restore_profiles_on_start: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     #[serde(default = "default_repo")]
     pub update_repo: String,
 }
@@ -40,6 +42,7 @@ impl Default for AppSettings {
             start_minimized: false,
             show_experimental: true,
             restore_profiles_on_start: true,
+            auto_check_updates: true,
             update_repo: default_repo(),
         }
     }

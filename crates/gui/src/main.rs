@@ -22,8 +22,8 @@ use hardware::{
     apply_case_effect, apply_keyboard_brightness, apply_keyboard_effect, apply_keyboard_mode,
     apply_keyboard_rate, apply_mobo_effect, apply_mouse_dpi_for, apply_mouse_rate_for,
     apply_mouse_rgb_for, apply_ram_effect, apply_saved_profile, export_diagnostic_report,
-    open_report_form, open_supported_devices_list, read_audio_snapshot, read_keyboard_snapshot,
-    read_mouse_snapshot_for, scan_devices, stop_device_animator,
+    open_external_url, open_report_form, open_supported_devices_list, read_audio_snapshot,
+    read_keyboard_snapshot, read_mouse_snapshot_for, scan_devices, stop_device_animator,
 };
 
 const COLOR_PRESETS: &[(u8, u8, u8)] = &[
@@ -178,7 +178,10 @@ enum Message {
     ToggleRestoreProfiles,
     ReapplyProfileNow,
     ToggleDeviceOnboard(UiDeviceKind),
+    ToggleAutoCheckUpdates,
     CheckUpdates,
+    UpdateChecked { status: UpdateStatus, silent: bool },
+    OpenUpdateUrl(String),
     ExportDiagnostic,
     SendReport,
     OpenSupportedDevices,
@@ -304,7 +307,19 @@ impl App {
             sys_g: 211,
             sys_b: 238,
         };
-        (app, iced::Task::none())
+        let startup_task = if app.settings.auto_check_updates {
+            let repo = app.settings.update_repo.clone();
+            iced::Task::perform(
+                async move { check_github_update(&repo, env!("CARGO_PKG_VERSION")) },
+                |status| Message::UpdateChecked {
+                    status,
+                    silent: true,
+                },
+            )
+        } else {
+            iced::Task::none()
+        };
+        (app, startup_task)
     }
 
     fn set_ok(&mut self, msg: impl Into<String>) {
@@ -315,6 +330,33 @@ impl App {
     fn set_err(&mut self, msg: impl Into<String>) {
         self.status_msg = msg.into();
         self.status_is_error = true;
+    }
+
+    fn handle_update_status(&mut self, status: UpdateStatus, silent: bool) {
+        match &status {
+            UpdateStatus::UpToDate { current } => {
+                if !silent {
+                    self.set_ok(format!("v{current} — {}", self.i18n.t("update_up_to_date")));
+                    self.update_status = Some(status);
+                }
+            }
+            UpdateStatus::UpdateAvailable { latest, .. } => {
+                self.set_ok(format!("{}: v{latest}", self.i18n.t("update_available")));
+                self.update_status = Some(status);
+            }
+            UpdateStatus::Error(kind) => {
+                if !silent {
+                    let key = match kind {
+                        UpdateErrorKind::ConnectionFailed => "update_err_connection",
+                        UpdateErrorKind::NoVersionFound => "update_err_not_found",
+                        UpdateErrorKind::ServerError => "update_err_server",
+                    };
+                    let msg = self.i18n.t(key).to_string();
+                    self.set_err(msg);
+                    self.update_status = Some(status);
+                }
+            }
+        }
     }
 
     fn load_mouse(&mut self) {
@@ -474,26 +516,23 @@ impl App {
                     "Modo perfil de la app activado (se restaurará al iniciar)"
                 });
             }
+            Message::ToggleAutoCheckUpdates => {
+                self.settings.auto_check_updates = !self.settings.auto_check_updates;
+                if let Err(e) = self.settings.save() {
+                    self.set_err(format!("Failed to save settings: {e}"));
+                }
+            }
             Message::CheckUpdates => {
                 let status = check_github_update(&self.settings.update_repo, env!("CARGO_PKG_VERSION"));
-                match &status {
-                    UpdateStatus::UpToDate { current } => {
-                        self.set_ok(format!("v{current} — {}", self.i18n.t("update_up_to_date")));
-                    }
-                    UpdateStatus::UpdateAvailable { latest, .. } => {
-                        self.set_ok(format!("{}: v{latest}", self.i18n.t("update_available")));
-                    }
-                    UpdateStatus::Error(kind) => {
-                        let key = match kind {
-                            UpdateErrorKind::ConnectionFailed => "update_err_connection",
-                            UpdateErrorKind::NoVersionFound => "update_err_not_found",
-                            UpdateErrorKind::ServerError => "update_err_server",
-                        };
-                        let msg = self.i18n.t(key).to_string();
-                        self.set_err(msg);
-                    }
+                self.handle_update_status(status, false);
+            }
+            Message::UpdateChecked { status, silent } => {
+                self.handle_update_status(status, silent);
+            }
+            Message::OpenUpdateUrl(url) => {
+                if let Err(e) = open_external_url(&url) {
+                    self.set_err(e);
                 }
-                self.update_status = Some(status);
             }
             Message::ExportDiagnostic => {
                 let err_ctx = self.status_is_error.then_some(self.status_msg.as_str());
@@ -932,25 +971,43 @@ impl App {
             .into()
         };
 
-        let right = row![
-            container(
-                text(self.i18n.t("profile_desktop"))
-                    .size(12)
-                    .color(theme::TEXT_MUTED)
-            )
-            .padding([6, 12])
-            .style(theme::card_style),
-            button(text(self.i18n.t("scan")).size(12))
-                .padding([7, 14])
-                .style(theme::secondary_btn)
-                .on_press(Message::ScanDevices),
-            button(text(self.i18n.t("settings")).size(12))
-                .padding([7, 14])
-                .style(theme::nav_btn(self.show_settings))
+        let mut right = row![].spacing(10).align_y(Alignment::Center);
+
+        if let Some(UpdateStatus::UpdateAvailable { latest, .. }) = &self.update_status {
+            right = right.push(
+                button(
+                    text(format!("↑ v{latest}"))
+                        .size(12)
+                        .wrapping(text::Wrapping::None),
+                )
+                .padding([6, 12])
+                .style(theme::primary_btn)
                 .on_press(Message::OpenSettings),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
+            );
+        }
+
+        right = right
+            .push(
+                container(
+                    text(self.i18n.t("profile_desktop"))
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
+                )
+                .padding([6, 12])
+                .style(theme::card_style),
+            )
+            .push(
+                button(text(self.i18n.t("scan")).size(12))
+                    .padding([7, 14])
+                    .style(theme::secondary_btn)
+                    .on_press(Message::ScanDevices),
+            )
+            .push(
+                button(text(self.i18n.t("settings")).size(12))
+                    .padding([7, 14])
+                    .style(theme::nav_btn(self.show_settings))
+                    .on_press(Message::OpenSettings),
+            );
 
         container(
             row![left, horizontal_space(), right]
@@ -1341,14 +1398,29 @@ impl App {
             .color(theme::ACCENT_GREEN)
             .into(),
             Some(UpdateStatus::UpdateAvailable {
-                current, latest, ..
-            }) => text(format!(
-                "{}: v{latest} ({}: v{current})",
-                self.i18n.t("update_available"),
-                self.i18n.t("settings_current_version"),
-            ))
-            .size(13)
-            .color(theme::ACCENT_CYAN)
+                current,
+                latest,
+                url,
+            }) => row![
+                text(format!(
+                    "{}: v{latest} ({}: v{current})",
+                    self.i18n.t("update_available"),
+                    self.i18n.t("settings_current_version"),
+                ))
+                .size(13)
+                .color(theme::ACCENT_CYAN)
+                .width(Length::Fill),
+                button(
+                    text(self.i18n.t("update_download_btn"))
+                        .size(12)
+                        .wrapping(text::Wrapping::None)
+                )
+                .padding([7, 14])
+                .style(theme::secondary_btn)
+                .on_press(Message::OpenUpdateUrl(url.clone())),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
             .into(),
             Some(UpdateStatus::Error(kind)) => {
                 let key = match kind {
@@ -1384,6 +1456,18 @@ impl App {
                     .padding([9, 16])
                     .style(theme::primary_btn)
                     .on_press(Message::CheckUpdates),
+                ]
+                .spacing(14)
+                .align_y(Alignment::Center),
+                row![
+                    text(self.i18n.t("settings_auto_updates"))
+                        .size(13)
+                        .color(theme::TEXT_PRIMARY)
+                        .width(Length::Fill),
+                    toggle_btn(
+                        self.settings.auto_check_updates,
+                        Message::ToggleAutoCheckUpdates
+                    ),
                 ]
                 .spacing(14)
                 .align_y(Alignment::Center),

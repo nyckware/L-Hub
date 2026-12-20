@@ -4,6 +4,25 @@ All notable changes to **L-Hub** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-20
+
+### Added
+- **Optional Automatic Update Checks:** Added a toggle in **Settings → Updates** to check for updates automatically in the background on startup, a top-bar notification badge (`↑ vX.Y.Z`) when a newer version is found, and a direct **Download update** button.
+- **Supported Devices Guide (`SUPPORTED_DEVICES.md`):** Full brand/model/USB ID compatibility list linked directly from **Settings → About L-Hub**.
+- **In-App Support & Error Reporting:** Export anonymized Markdown diagnostics (`~/l-hub-report.md`) or open a pre-filled report form directly from **Settings** or from the dismissible error banner.
+- **About Section in Settings:** Brand overview, app version, and link to the supported devices list.
+
+### Changed
+- Replaced the permanent bottom status bar with a clean dismissible error banner that only appears when an error occurs.
+- Replaced the language buttons in Settings with a native dropdown selector (`pick_list`) and fixed toggle button text wrapping.
+- Removed GitHub-specific wording and internal config paths from end-user UI copy and localized update error messages.
+- Migrated all configuration, profile, and autostart paths cleanly to `~/.config/l-hub/` and `l-hub.desktop`.
+- Updated the application icon (`packaging/icon.png`) to a crisp 256×256 transparent RGBA icon and added Wayland `application_id` + `.deb`/`.rpm` icon cache refresh hooks.
+- Translated CLI help, diagnostic reports, desktop entry defaults, and driver comments to English (defaulting initial UI language to `en`, with `es` selectable in Settings).
+
+### Fixed
+- Fixed `cargo-deb` asset and maintainer-script relative paths in `crates/gui/Cargo.toml` for workspace builds.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

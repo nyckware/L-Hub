@@ -1033,15 +1033,20 @@ pub fn open_report_form(
     Ok(saved_path)
 }
 
-/// Opens the full list of supported brands and devices in the default browser.
-pub fn open_supported_devices_list(repo: &str) -> Result<(), String> {
-    let url = format!("https://github.com/{repo}/blob/main/SUPPORTED_DEVICES.md");
+/// Opens an external URL in the user's default browser.
+pub fn open_external_url(url: &str) -> Result<(), String> {
     std::process::Command::new("xdg-open")
-        .arg(&url)
+        .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Failed to open browser ({e})"))?;
     Ok(())
+}
+
+/// Opens the full list of supported brands and devices in the default browser.
+pub fn open_supported_devices_list(repo: &str) -> Result<(), String> {
+    let url = format!("https://github.com/{repo}/blob/main/SUPPORTED_DEVICES.md");
+    open_external_url(&url)
 }
