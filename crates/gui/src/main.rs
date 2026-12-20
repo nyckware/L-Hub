@@ -2,6 +2,7 @@ mod assets;
 mod canvas_art;
 mod hardware;
 mod theme;
+mod tray;
 
 use iced::widget::{
     button, column, container, horizontal_space, image, pick_list, row, scrollable, slider, text,
@@ -12,7 +13,8 @@ use peripherals_core::catalog::DeviceStatus;
 use peripherals_core::i18n::I18n;
 use peripherals_core::profiles::{DeviceProfileStore, LightingProfile, SavedRgb};
 use peripherals_core::settings::{
-    AppSettings, UpdateErrorKind, UpdateStatus, check_github_update,
+    AppSettings, PackageKind, UpdateErrorKind, UpdateStatus, check_github_update,
+    detect_system_package_kind, download_and_install_update,
 };
 
 use assets::DeviceImages;
@@ -51,9 +53,11 @@ pub fn main() -> iced::Result {
 
     iced::application("L-Hub", App::update, App::view)
         .theme(|_| Theme::Dark)
+        .subscription(App::subscription)
         .window(iced::window::Settings {
             size: Size::new(1160.0, 720.0),
             visible: !start_minimized,
+            exit_on_close_request: false,
             icon: app_icon,
             platform_specific,
             ..Default::default()
@@ -71,6 +75,14 @@ impl std::fmt::Display for LanguageOption {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} ({})", self.name, self.code)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum UpdateInstallState {
+    Idle,
+    Installing,
+    Installed,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +132,7 @@ struct App {
     i18n: I18n,
     show_settings: bool,
     update_status: Option<UpdateStatus>,
+    update_install_state: UpdateInstallState,
     last_report_msg: Option<String>,
     devices: Vec<DetectedDevice>,
     home_filter: HomeFilter,
@@ -174,6 +187,7 @@ enum Message {
     SetLanguage(String),
     ToggleAutostart,
     ToggleStartMinimized,
+    ToggleMinimizeToTray,
     ToggleShowExperimental,
     ToggleRestoreProfiles,
     ReapplyProfileNow,
@@ -181,11 +195,16 @@ enum Message {
     ToggleAutoCheckUpdates,
     CheckUpdates,
     UpdateChecked { status: UpdateStatus, silent: bool },
-    OpenUpdateUrl(String),
+    InstallUpdate,
+    UpdateInstallFinished(Result<(), String>),
+    RestartApp,
     ExportDiagnostic,
     SendReport,
     OpenSupportedDevices,
     DismissError,
+    WindowCloseRequested(iced::window::Id),
+    TrayShow,
+    TrayQuit,
     SetHomeFilter(HomeFilter),
     SelectDevice(usize),
     GoHome,
@@ -265,6 +284,7 @@ impl App {
             i18n,
             show_settings: false,
             update_status: None,
+            update_install_state: UpdateInstallState::Idle,
             last_report_msg: None,
             devices,
             home_filter: HomeFilter::All,
@@ -415,7 +435,17 @@ impl App {
             .and_then(|d| d.filter_hint.as_deref())
     }
 
-    fn update(&mut self, message: Message) {
+    fn subscription(&self) -> iced::Subscription<Message> {
+        iced::Subscription::batch([
+            iced::window::close_requests().map(Message::WindowCloseRequested),
+            tray::subscription().map(|ev| match ev {
+                tray::TrayEvent::Show => Message::TrayShow,
+                tray::TrayEvent::Quit => Message::TrayQuit,
+            }),
+        ])
+    }
+
+    fn update(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::ScanDevices => {
                 self.devices = scan_devices();
@@ -453,6 +483,12 @@ impl App {
                 match self.settings.save() {
                     Ok(()) => self.set_ok("Preferencia de inicio minimizado guardada"),
                     Err(e) => self.set_err(format!("Error guardando configuración: {e}")),
+                }
+            }
+            Message::ToggleMinimizeToTray => {
+                self.settings.minimize_to_tray = !self.settings.minimize_to_tray;
+                if let Err(e) = self.settings.save() {
+                    self.set_err(format!("Failed to save settings: {e}"));
                 }
             }
             Message::ToggleShowExperimental => {
@@ -529,10 +565,56 @@ impl App {
             Message::UpdateChecked { status, silent } => {
                 self.handle_update_status(status, silent);
             }
-            Message::OpenUpdateUrl(url) => {
-                if let Err(e) = open_external_url(&url) {
+            Message::InstallUpdate => {
+                if let Some(UpdateStatus::UpdateAvailable {
+                    url,
+                    rpm_url,
+                    deb_url,
+                    ..
+                }) = self.update_status.clone()
+                {
+                    let can_auto_install = match detect_system_package_kind() {
+                        Some(PackageKind::Rpm) => rpm_url.is_some(),
+                        Some(PackageKind::Deb) => deb_url.is_some(),
+                        None => false,
+                    };
+
+                    if can_auto_install {
+                        self.update_install_state = UpdateInstallState::Installing;
+                        return iced::Task::perform(
+                            async move {
+                                download_and_install_update(rpm_url.as_deref(), deb_url.as_deref())
+                            },
+                            Message::UpdateInstallFinished,
+                        );
+                    } else if let Err(e) = open_external_url(&url) {
+                        self.set_err(e);
+                    }
+                }
+            }
+            Message::UpdateInstallFinished(res) => match res {
+                Ok(()) => {
+                    self.update_install_state = UpdateInstallState::Installed;
+                    self.set_ok(self.i18n.t("update_installed").to_string());
+                }
+                Err(e) => {
+                    self.update_install_state = UpdateInstallState::Failed(e.clone());
                     self.set_err(e);
                 }
+            },
+            Message::RestartApp => {
+                let exe = if std::path::Path::new("/usr/bin/l-hub").exists() {
+                    std::path::PathBuf::from("/usr/bin/l-hub")
+                } else {
+                    std::env::current_exe()
+                        .unwrap_or_else(|_| std::path::PathBuf::from("/usr/bin/l-hub"))
+                };
+                let _ = std::process::Command::new(exe)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+                return iced::exit();
             }
             Message::ExportDiagnostic => {
                 let err_ctx = self.status_is_error.then_some(self.status_msg.as_str());
@@ -564,6 +646,25 @@ impl App {
             Message::DismissError => {
                 self.status_is_error = false;
                 self.status_msg.clear();
+            }
+            Message::WindowCloseRequested(id) => {
+                if self.settings.minimize_to_tray {
+                    return iced::window::change_mode(id, iced::window::Mode::Hidden);
+                } else {
+                    return iced::exit();
+                }
+            }
+            Message::TrayShow => {
+                return iced::window::get_latest().then(|maybe_id| match maybe_id {
+                    Some(id) => iced::Task::batch([
+                        iced::window::change_mode(id, iced::window::Mode::Windowed),
+                        iced::window::gain_focus(id),
+                    ]),
+                    None => iced::Task::none(),
+                });
+            }
+            Message::TrayQuit => {
+                return iced::exit();
             }
             Message::SetHomeFilter(filter) => {
                 self.home_filter = filter;
@@ -913,6 +1014,7 @@ impl App {
                 }
             }
         }
+        iced::Task::none()
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -1318,6 +1420,18 @@ impl App {
                 ]
                 .spacing(14)
                 .align_y(Alignment::Center),
+                row![
+                    text(self.i18n.t("settings_minimize_to_tray"))
+                        .size(13)
+                        .color(theme::TEXT_PRIMARY)
+                        .width(Length::Fill),
+                    toggle_btn(
+                        self.settings.minimize_to_tray,
+                        Message::ToggleMinimizeToTray
+                    ),
+                ]
+                .spacing(14)
+                .align_y(Alignment::Center),
             ]
             .spacing(14),
         )
@@ -1398,30 +1512,76 @@ impl App {
             .color(theme::ACCENT_GREEN)
             .into(),
             Some(UpdateStatus::UpdateAvailable {
-                current,
-                latest,
-                url,
-            }) => row![
-                text(format!(
-                    "{}: v{latest} ({}: v{current})",
-                    self.i18n.t("update_available"),
-                    self.i18n.t("settings_current_version"),
-                ))
-                .size(13)
-                .color(theme::ACCENT_CYAN)
-                .width(Length::Fill),
-                button(
-                    text(self.i18n.t("update_download_btn"))
-                        .size(12)
-                        .wrapping(text::Wrapping::None)
-                )
-                .padding([7, 14])
-                .style(theme::secondary_btn)
-                .on_press(Message::OpenUpdateUrl(url.clone())),
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center)
-            .into(),
+                current, latest, ..
+            }) => match &self.update_install_state {
+                UpdateInstallState::Installing => text(self.i18n.t("update_installing"))
+                    .size(13)
+                    .color(theme::ACCENT_CYAN)
+                    .into(),
+                UpdateInstallState::Installed => row![
+                    text(format!("✓ {}", self.i18n.t("update_installed")))
+                        .size(13)
+                        .color(theme::ACCENT_GREEN)
+                        .width(Length::Fill),
+                    button(
+                        text(self.i18n.t("update_restart_now"))
+                            .size(12)
+                            .wrapping(text::Wrapping::None)
+                    )
+                    .padding([8, 16])
+                    .style(theme::primary_btn)
+                    .on_press(Message::RestartApp),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+                UpdateInstallState::Failed(err) => column![
+                    row![
+                        text(format!(
+                            "{}: v{latest} ({}: v{current})",
+                            self.i18n.t("update_available"),
+                            self.i18n.t("settings_current_version"),
+                        ))
+                        .size(13)
+                        .color(theme::ACCENT_CYAN)
+                        .width(Length::Fill),
+                        button(
+                            text(self.i18n.t("update_download_btn"))
+                                .size(12)
+                                .wrapping(text::Wrapping::None)
+                        )
+                        .padding([8, 16])
+                        .style(theme::primary_btn)
+                        .on_press(Message::InstallUpdate),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                    text(err).size(12).color(theme::ACCENT_RED),
+                ]
+                .spacing(8)
+                .into(),
+                UpdateInstallState::Idle => row![
+                    text(format!(
+                        "{}: v{latest} ({}: v{current})",
+                        self.i18n.t("update_available"),
+                        self.i18n.t("settings_current_version"),
+                    ))
+                    .size(13)
+                    .color(theme::ACCENT_CYAN)
+                    .width(Length::Fill),
+                    button(
+                        text(self.i18n.t("update_download_btn"))
+                            .size(12)
+                            .wrapping(text::Wrapping::None)
+                    )
+                    .padding([8, 16])
+                    .style(theme::primary_btn)
+                    .on_press(Message::InstallUpdate),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+            },
             Some(UpdateStatus::Error(kind)) => {
                 let key = match kind {
                     UpdateErrorKind::ConnectionFailed => "update_err_connection",

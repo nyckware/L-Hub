@@ -13,6 +13,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub start_minimized: bool,
     #[serde(default = "default_true")]
+    pub minimize_to_tray: bool,
+    #[serde(default = "default_true")]
     pub show_experimental: bool,
     #[serde(default = "default_true")]
     pub restore_profiles_on_start: bool,
@@ -40,6 +42,7 @@ impl Default for AppSettings {
             language: default_lang(),
             autostart: false,
             start_minimized: false,
+            minimize_to_tray: true,
             show_experimental: true,
             restore_profiles_on_start: true,
             auto_check_updates: true,
@@ -120,10 +123,24 @@ pub enum UpdateErrorKind {
     ServerError,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageKind {
+    Rpm,
+    Deb,
+}
+
 #[derive(Debug, Clone)]
 pub enum UpdateStatus {
-    UpToDate { current: String },
-    UpdateAvailable { current: String, latest: String, url: String },
+    UpToDate {
+        current: String,
+    },
+    UpdateAvailable {
+        current: String,
+        latest: String,
+        url: String,
+        rpm_url: Option<String>,
+        deb_url: Option<String>,
+    },
     Error(UpdateErrorKind),
 }
 
@@ -169,6 +186,8 @@ pub fn check_github_update(repo: &str, current_version: &str) -> UpdateStatus {
     let tag = extract_json_string(body, "tag_name");
     let html_url = extract_json_string(body, "html_url")
         .unwrap_or_else(|| format!("https://github.com/{repo}/releases"));
+    let rpm_url = extract_asset_url(body, ".rpm");
+    let deb_url = extract_asset_url(body, ".deb");
 
     let Some(latest_tag) = tag else {
         return UpdateStatus::Error(UpdateErrorKind::ServerError);
@@ -182,12 +201,103 @@ pub fn check_github_update(repo: &str, current_version: &str) -> UpdateStatus {
             current: clean_current.to_string(),
             latest: clean_latest.to_string(),
             url: html_url,
+            rpm_url,
+            deb_url,
         }
     } else {
         UpdateStatus::UpToDate {
             current: clean_current.to_string(),
         }
     }
+}
+
+/// Detects whether the current Linux distribution uses RPM (`dnf`) or DEB (`apt-get`).
+pub fn detect_system_package_kind() -> Option<PackageKind> {
+    if std::path::Path::new("/usr/bin/dnf").exists() || std::path::Path::new("/bin/dnf").exists() {
+        Some(PackageKind::Rpm)
+    } else if std::path::Path::new("/usr/bin/apt-get").exists()
+        || std::path::Path::new("/bin/apt-get").exists()
+    {
+        Some(PackageKind::Deb)
+    } else {
+        None
+    }
+}
+
+/// Downloads the matching `.rpm` or `.deb` package and installs it via native PolicyKit (`pkexec`).
+pub fn download_and_install_update(
+    rpm_url: Option<&str>,
+    deb_url: Option<&str>,
+) -> Result<(), String> {
+    let kind = detect_system_package_kind()
+        .ok_or_else(|| "Automatic package install is only supported on RPM (dnf) and DEB (apt) systems.".to_string())?;
+
+    let (download_url, tmp_path, installer_args): (&str, &str, Vec<&str>) = match kind {
+        PackageKind::Rpm => {
+            let url = rpm_url.ok_or_else(|| "No .rpm package found in this release.".to_string())?;
+            let path = "/tmp/l-hub-update.rpm";
+            (url, path, vec!["dnf", "install", "-y", path])
+        }
+        PackageKind::Deb => {
+            let url = deb_url.ok_or_else(|| "No .deb package found in this release.".to_string())?;
+            let path = "/tmp/l-hub-update.deb";
+            (url, path, vec!["apt-get", "install", "-y", path])
+        }
+    };
+
+    let dl = Command::new("curl")
+        .args(["-fsSL", "--max-time", "120", "-o", tmp_path, download_url])
+        .output()
+        .map_err(|e| format!("Failed to download update package: {e}"))?;
+
+    if !dl.status.success() {
+        let _ = fs::remove_file(tmp_path);
+        return Err("Failed to download update package from server.".to_string());
+    }
+
+    let install = Command::new("pkexec")
+        .args(&installer_args)
+        .output()
+        .map_err(|e| format!("Failed to launch pkexec installer: {e}"))?;
+
+    let _ = fs::remove_file(tmp_path);
+
+    if install.status.success() {
+        Ok(())
+    } else if matches!(install.status.code(), Some(126) | Some(127)) {
+        Err("Installation cancelled by user.".to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&install.stderr).trim().to_string();
+        if stderr.is_empty() {
+            Err("Package installation failed.".to_string())
+        } else {
+            Err(format!("Package installation failed: {stderr}"))
+        }
+    }
+}
+
+fn extract_asset_url(json: &str, suffix: &str) -> Option<String> {
+    let needle = "\"browser_download_url\"";
+    let mut search_from = 0;
+    while let Some(rel_idx) = json[search_from..].find(needle) {
+        let start = search_from + rel_idx + needle.len();
+        let rest = &json[start..];
+        if let Some(colon) = rest.find(':') {
+            let after_colon = rest[colon + 1..].trim_start();
+            if let Some(stripped) = after_colon.strip_prefix('"') {
+                if let Some(end) = stripped.find('"') {
+                    let candidate = &stripped[..end];
+                    if candidate.ends_with(suffix) {
+                        return Some(candidate.to_string());
+                    }
+                    search_from = start + colon + 1 + end + 1;
+                    continue;
+                }
+            }
+        }
+        search_from = start;
+    }
+    None
 }
 
 fn extract_json_string(json: &str, key: &str) -> Option<String> {
@@ -223,5 +333,18 @@ mod tests {
         assert!(is_newer_version("1.0.0", "0.9.9"));
         assert!(!is_newer_version("0.1.0", "0.1.0"));
         assert!(!is_newer_version("0.1.0", "0.2.0"));
+    }
+
+    #[test]
+    fn extracts_rpm_and_deb_asset_urls() {
+        let sample = r#"{"assets":[{"browser_download_url":"https://example.com/l-hub_0.1.1-1_amd64.deb"},{"browser_download_url":"https://example.com/l-hub-0.1.1-1.x86_64.rpm"}]}"#;
+        assert_eq!(
+            extract_asset_url(sample, ".deb").as_deref(),
+            Some("https://example.com/l-hub_0.1.1-1_amd64.deb")
+        );
+        assert_eq!(
+            extract_asset_url(sample, ".rpm").as_deref(),
+            Some("https://example.com/l-hub-0.1.1-1.x86_64.rpm")
+        );
     }
 }

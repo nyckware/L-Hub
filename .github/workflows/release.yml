@@ -24,11 +24,14 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install prebuilt cargo-deb
+        uses: taiki-e/install-action@cargo-deb
+
       - name: Build release binaries
         run: cargo build --release --workspace
-
-      - name: Install cargo-deb
-        run: cargo install cargo-deb --locked
 
       - name: Generate .deb package
         run: cargo deb -p l-hub --no-build
@@ -56,11 +59,27 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
+      - name: Cache Cargo registry, target, and cargo-generate-rpm
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            ~/.cargo/bin/cargo-generate-rpm
+            target/
+          key: rpm-fedora41-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            rpm-fedora41-
+
       - name: Build release binaries
         run: cargo build --release --workspace
 
-      - name: Install cargo-generate-rpm
-        run: cargo install cargo-generate-rpm --locked
+      - name: Install cargo-generate-rpm (if not cached)
+        run: |
+          if ! command -v cargo-generate-rpm >/dev/null 2>&1; then
+            cargo install cargo-generate-rpm --locked
+          fi
 
       - name: Strip binaries and generate .rpm package
         run: |

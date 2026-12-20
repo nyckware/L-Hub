@@ -4,6 +4,15 @@ All notable changes to **L-Hub** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-20
+
+### Added
+- **Minimize to System Tray on Close:** Added an optional toggle in **Settings → System Startup** (`Minimize to system tray on close`) backed by a pure-Rust `ksni` (StatusNotifierItem) tray icon with **Open L-Hub** and **Quit** actions so L-Hub can keep running in the background without appearing in the taskbar.
+- **One-Click Native Update Installer:** When a newer release is detected, **Settings → Updates** now offers a **Download & install** button that automatically downloads the matching `.rpm` or `.deb` package, installs it via PolicyKit (`pkexec dnf` / `pkexec apt-get`), and offers a **Restart now** button (falling back to the browser on other distros).
+
+### Changed
+- Optimized the GitHub Actions release workflow with Rust build caching and prebuilt `cargo-deb` binaries for significantly faster `.deb` and `.rpm` builds.
+
 ## [0.1.1] - 2026-12-20
 
 ### Added

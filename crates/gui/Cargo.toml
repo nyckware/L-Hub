@@ -21,6 +21,7 @@ driver-razer = { path = "../drivers/razer" }
 alsa.workspace = true
 hidapi.workspace = true
 iced = { version = "0.13", features = ["canvas", "image"] }
+ksni = { version = "0.3", features = ["blocking"] }
 
 [package.metadata.deb]
 name = "l-hub"
