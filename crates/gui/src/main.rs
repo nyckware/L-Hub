@@ -8,8 +8,8 @@ mod theme;
 mod tray;
 
 use iced::widget::{
-    button, column, container, horizontal_space, image, pick_list, row, scrollable, slider, stack,
-    text, text_input, toggler, vertical_space,
+    button, column, container, horizontal_space, image, mouse_area, pick_list, row, scrollable,
+    slider, stack, text, text_input, toggler, vertical_space,
 };
 use iced::{Alignment, Color, ContentFit, Element, Length, Size, Theme};
 use peripherals_core::catalog::DeviceStatus;
@@ -57,7 +57,8 @@ fn main_window_settings() -> iced::window::Settings {
 
     iced::window::Settings {
         size: Size::new(1160.0, 720.0),
-        min_size: Some(Size::new(1160.0, 720.0)),
+        min_size: Some(Size::new(1024.0, 680.0)),
+        decorations: false,
         exit_on_close_request: false,
         icon: app_icon,
         platform_specific,
@@ -252,6 +253,10 @@ enum Message {
     OpenSupportedDevices,
     DismissError,
     WindowCloseRequested(iced::window::Id),
+    DragWindow,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
+    CloseWindowButton,
     TrayShow,
     TrayQuit,
     AnimTick(std::time::Instant),
@@ -893,6 +898,32 @@ impl App {
                     return iced::exit();
                 }
             }
+            Message::DragWindow => {
+                if let Some(id) = self.window_id {
+                    return iced::window::drag(id);
+                }
+            }
+            Message::MinimizeWindow => {
+                if let Some(id) = self.window_id {
+                    return iced::window::minimize(id, true);
+                }
+            }
+            Message::ToggleMaximizeWindow => {
+                if let Some(id) = self.window_id {
+                    return iced::window::toggle_maximize(id);
+                }
+            }
+            Message::CloseWindowButton => {
+                if let Some(id) = self.window_id {
+                    if self.settings.minimize_to_tray {
+                        self.window_id = None;
+                        return iced::window::close(id);
+                    } else {
+                        stop_headset_eq();
+                        return iced::exit();
+                    }
+                }
+            }
             Message::TrayShow => {
                 if let Some(id) = self.window_id {
                     return iced::window::gain_focus(id);
@@ -1436,17 +1467,20 @@ impl App {
             .on_press(Message::GoHome)
             .into()
         } else {
-            row![
-                image(self.images.app_icon.clone())
-                    .width(Length::Fixed(28.0))
-                    .height(Length::Fixed(28.0))
-                    .content_fit(ContentFit::Contain),
-                text(self.i18n.t("app_title"))
-                    .size(16)
-                    .color(theme::TEXT_PRIMARY),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center)
+            mouse_area(
+                row![
+                    image(self.images.app_icon.clone())
+                        .width(Length::Fixed(28.0))
+                        .height(Length::Fixed(28.0))
+                        .content_fit(ContentFit::Contain),
+                    text(self.i18n.t("app_title"))
+                        .size(16)
+                        .color(theme::TEXT_PRIMARY),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            )
+            .on_press(Message::DragWindow)
             .into()
         };
 
@@ -1527,12 +1561,47 @@ impl App {
                 .padding([7, 14])
                 .style(theme::nav_btn(self.show_settings))
                 .on_press(Message::OpenSettings),
+            )
+            .push(
+                container(text(" "))
+                    .width(Length::Fixed(1.0))
+                    .height(Length::Fixed(20.0))
+                    .style(|_| iced::widget::container::Style {
+                        background: Some(iced::Background::Color(theme::BORDER_SUBTLE)),
+                        ..Default::default()
+                    }),
+            )
+            .push(
+                row![
+                    button(icons::render(icons::Icon::Minus, 14.0, theme::TEXT_MUTED))
+                        .padding([6, 8])
+                        .style(theme::win_ctrl_btn)
+                        .on_press(Message::MinimizeWindow),
+                    button(icons::render(icons::Icon::Maximize, 13.0, theme::TEXT_MUTED))
+                        .padding([6, 8])
+                        .style(theme::win_ctrl_btn)
+                        .on_press(Message::ToggleMaximizeWindow),
+                    button(icons::render(icons::Icon::Close, 14.0, theme::TEXT_PRIMARY))
+                        .padding([6, 8])
+                        .style(theme::win_close_btn)
+                        .on_press(Message::CloseWindowButton),
+                ]
+                .spacing(2)
+                .align_y(Alignment::Center),
             );
 
+        let drag_spacer = mouse_area(
+            container(horizontal_space())
+                .width(Length::Fill)
+                .height(Length::Fixed(34.0)),
+        )
+        .on_press(Message::DragWindow);
+
         container(
-            row![left, horizontal_space(), right]
+            row![left, drag_spacer, right]
+                .spacing(10)
                 .align_y(Alignment::Center)
-                .padding([12, 20]),
+                .padding([10, 16]),
         )
         .width(Length::Fill)
         .style(theme::topbar_style)

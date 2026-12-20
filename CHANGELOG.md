@@ -4,6 +4,12 @@ All notable changes to **L-Hub** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-21
+
+### Changed
+- **Integrated Frameless Titlebar:** Replaced the OS window frame (`decorations: false`) with a custom dark titlebar integrated into L-Hub's top bar featuring drag-to-move and crisp SVG Minimize, Maximize, and Close buttons (fixing non-responsive GNOME/Zorin OS Wayland & touchscreen titlebars).
+- **Minimum Window Size:** Adjusted minimum window size to `1024×680` (default `1160×720`) for better compatibility with smaller laptops and touchscreens.
+
 ## [0.2.1] - 2026-12-20
 
 ### Added
@@ -15,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **NZXT Fan Control:** Added a **Fans** tab for NZXT Smart Device V2 controllers with live RPM readout, speed presets (`Silent`, `Balanced`, `Performance`, `Max`), and manual PWM duty control (`20–100%`).
 
 ### Changed
-- **Minimum Window Size:** Locked the minimum window size to the default `1160×720` (`min_size`) so resizing smaller cannot clip or break the UI layout.
+- **Minimum Window Size:** Locked the minimum window size so resizing smaller cannot clip or break the UI layout.
 
 ### Fixed
 - **Missing Unicode Glyphs:** Replaced font-dependent Unicode symbols (`←`, `↗`, `✓`, `✕`, `⚡`) with crisp embedded vector SVG icons so they render identically on every Linux distribution.

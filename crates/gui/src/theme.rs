@@ -192,6 +192,40 @@ pub fn secondary_btn(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+pub fn win_ctrl_btn(_theme: &Theme, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: Some(Background::Color(if hovered {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.10)
+        } else {
+            Color::TRANSPARENT
+        })),
+        text_color: TEXT_PRIMARY,
+        border: Border {
+            radius: 8.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+pub fn win_close_btn(_theme: &Theme, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: Some(Background::Color(if hovered {
+            Color::from_rgba(0.957, 0.247, 0.369, 0.85)
+        } else {
+            Color::TRANSPARENT
+        })),
+        text_color: TEXT_PRIMARY,
+        border: Border {
+            radius: 8.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 pub fn nav_btn(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme, status| {
         let hovered = matches!(status, button::Status::Hovered);

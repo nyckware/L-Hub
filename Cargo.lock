@@ -976,7 +976,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "driver-asus"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "hidapi",
  "peripherals-core",
@@ -986,7 +986,7 @@ dependencies = [
 
 [[package]]
 name = "driver-corsair"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "hidapi",
  "peripherals-core",
@@ -995,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "driver-logitech"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "alsa",
  "hidapi",
@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "driver-nzxt"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "hidapi",
  "peripherals-core",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "driver-ram"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
  "peripherals-core",
@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "driver-razer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "hidapi",
  "peripherals-core",
@@ -2057,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "l-hub"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "alsa",
  "driver-asus",
@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "l-hub-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "alsa",
  "anyhow",
@@ -2934,7 +2934,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "peripherals-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2943,7 +2943,7 @@ dependencies = [
 
 [[package]]
 name = "peripherals-daemon"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "driver-asus",
