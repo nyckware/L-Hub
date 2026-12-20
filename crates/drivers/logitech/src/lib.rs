@@ -1,5 +1,6 @@
 //! Logitech & Blue audio/HID peripheral driver (G PRO / G PRO X USB DAC, Blue Yeti, HID++ 2.0 mice).
 
+pub mod eq;
 pub mod hidpp;
 
 use alsa::card::Iter as CardIter;

@@ -4,6 +4,20 @@ All notable changes to **L-Hub** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- **Universal 5-Band Headset Equalizer & Audio DSP (PipeWire):** Native PipeWire filter-chain DSP (`L-Hub EQ` virtual sink, zero daemon restarts, zero external LADSPA plugins) compatible with any headset in L-Hub:
+  - 5-band graphic equalizer (`60 Hz`, `230 Hz`, `910 Hz`, `3.6 kHz`, `14 kHz`, `-12.0 dB` to `+12.0 dB` in `0.5 dB` steps) with 5 built-in presets (`Flat`, `FPS`, `Bass Boost`, `Cinema`, `Voice`).
+  - **Bass Boost (`0–100%`)** low-shelf sub-bass enhancement.
+  - **Spatial Audio / Virtual Surround** (`Off`, `Gaming / FPS`, `Cinema`) using open-source PipeWire biquad/allpass DSP.
+  - Per-device profile persistence and automatic restore on startup.
+- **Modern UI Refresh (`iced`):**
+  - Embedded minimalist vector SVG icons across the top bar and category sidebar.
+  - Live GPU-accelerated reactive RGB ambient glow (`AmbientGlow` canvas) behind mouse, keyboard, motherboard, case, and RAM previews synchronized with the selected lighting effect.
+  - Modern pill toggle switches (`toggler`) across Settings and Audio controls.
+  - Subtle dark linear gradients, deeper hover elevation shadows on device cards, and thin non-overlapping dark scrollbars.
+
 ## [0.1.3] - 2026-12-20
 
 ### Fixed

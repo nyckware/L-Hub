@@ -1,6 +1,7 @@
+use iced::gradient;
 use iced::overlay::menu;
-use iced::widget::{button, container, pick_list, slider};
-use iced::{Background, Border, Color, Shadow, Theme, Vector};
+use iced::widget::{button, container, pick_list, scrollable, slider, toggler};
+use iced::{Background, Border, Color, Gradient, Radians, Shadow, Theme, Vector};
 
 pub const BG_BASE: Color = Color::from_rgb(0.043, 0.051, 0.071); // #0b0d12
 pub const BG_SURFACE: Color = Color::from_rgb(0.063, 0.078, 0.114); // #10141d
@@ -15,8 +16,12 @@ pub const TEXT_PRIMARY: Color = Color::from_rgb(0.953, 0.961, 0.976);
 pub const TEXT_MUTED: Color = Color::from_rgb(0.580, 0.639, 0.722);
 
 pub fn app_bg(_theme: &Theme) -> container::Style {
+    let grad = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_4))
+        .add_stop(0.0, Color::from_rgb(0.035, 0.043, 0.064))
+        .add_stop(0.55, BG_BASE)
+        .add_stop(1.0, Color::from_rgb(0.052, 0.064, 0.095));
     container::Style {
-        background: Some(Background::Color(BG_BASE)),
+        background: Some(Background::Gradient(Gradient::Linear(grad))),
         text_color: Some(TEXT_PRIMARY),
         ..Default::default()
     }
@@ -73,26 +78,35 @@ pub fn pill_style(_theme: &Theme) -> container::Style {
 
 pub fn device_card_btn(_theme: &Theme, status: button::Status) -> button::Style {
     let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let grad = if hovered {
+        gradient::Linear::new(Radians(std::f32::consts::PI))
+            .add_stop(0.0, Color::from_rgb(0.118, 0.150, 0.215))
+            .add_stop(1.0, BG_CARD)
+    } else {
+        gradient::Linear::new(Radians(std::f32::consts::PI))
+            .add_stop(0.0, Color::from_rgb(0.092, 0.114, 0.165))
+            .add_stop(1.0, Color::from_rgb(0.072, 0.090, 0.132))
+    };
     button::Style {
-        background: Some(Background::Color(if hovered { BG_CARD_HOVER } else { BG_CARD })),
+        background: Some(Background::Gradient(Gradient::Linear(grad))),
         text_color: TEXT_PRIMARY,
         border: Border {
             color: if hovered {
-                Color::from_rgba(0.133, 0.827, 0.933, 0.55)
+                Color::from_rgba(0.133, 0.827, 0.933, 0.65)
             } else {
-                BORDER_SUBTLE
+                Color::from_rgba(1.0, 1.0, 1.0, 0.08)
             },
-            width: 1.5,
+            width: if hovered { 1.5 } else { 1.0 },
             radius: 20.0.into(),
         },
         shadow: Shadow {
             color: if hovered {
-                Color::from_rgba(0.133, 0.827, 0.933, 0.14)
+                Color::from_rgba(0.133, 0.827, 0.933, 0.20)
             } else {
-                Color::TRANSPARENT
+                Color::from_rgba(0.0, 0.0, 0.0, 0.35)
             },
-            offset: Vector::new(0.0, 6.0),
-            blur_radius: 18.0,
+            offset: Vector::new(0.0, if hovered { 10.0 } else { 4.0 }),
+            blur_radius: if hovered { 24.0 } else { 12.0 },
         },
     }
 }
@@ -264,5 +278,74 @@ pub fn hub_pick_list_menu(_theme: &Theme) -> menu::Style {
         },
         selected_text_color: ACCENT_CYAN,
         selected_background: Background::Color(ACCENT_CYAN_DIM),
+    }
+}
+
+pub fn hub_toggler(_theme: &Theme, status: toggler::Status) -> toggler::Style {
+    let (toggled, hovered) = match status {
+        toggler::Status::Active { is_toggled } => (is_toggled, false),
+        toggler::Status::Hovered { is_toggled } => (is_toggled, true),
+        toggler::Status::Disabled => (false, false),
+    };
+    toggler::Style {
+        background: if toggled {
+            if hovered {
+                Color::from_rgb(0.24, 0.87, 0.96)
+            } else {
+                ACCENT_CYAN
+            }
+        } else if hovered {
+            Color::from_rgb(0.20, 0.24, 0.34)
+        } else {
+            Color::from_rgb(0.14, 0.17, 0.24)
+        },
+        background_border_width: 1.0,
+        background_border_color: if toggled {
+            Color::from_rgba(0.133, 0.827, 0.933, 0.65)
+        } else {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.12)
+        },
+        foreground: if toggled {
+            Color::from_rgb(0.04, 0.06, 0.09)
+        } else {
+            TEXT_PRIMARY
+        },
+        foreground_border_width: 0.0,
+        foreground_border_color: Color::TRANSPARENT,
+    }
+}
+
+pub fn hub_scrollable(_theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    let active_bar = matches!(
+        status,
+        scrollable::Status::Hovered {
+            is_vertical_scrollbar_hovered: true,
+            ..
+        } | scrollable::Status::Dragged {
+            is_vertical_scrollbar_dragged: true,
+            ..
+        }
+    );
+    let scroller_color = if active_bar {
+        Color::from_rgba(0.133, 0.827, 0.933, 0.72)
+    } else {
+        Color::from_rgba(1.0, 1.0, 1.0, 0.16)
+    };
+    let rail = scrollable::Rail {
+        background: None,
+        border: Border::default(),
+        scroller: scrollable::Scroller {
+            color: scroller_color,
+            border: Border {
+                radius: 999.0.into(),
+                ..Default::default()
+            },
+        },
+    };
+    scrollable::Style {
+        container: container::Style::default(),
+        vertical_rail: rail,
+        horizontal_rail: rail,
+        gap: None,
     }
 }

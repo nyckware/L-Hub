@@ -1,12 +1,14 @@
 mod assets;
 mod canvas_art;
+mod glow;
 mod hardware;
+mod icons;
 mod theme;
 mod tray;
 
 use iced::widget::{
-    button, column, container, horizontal_space, image, pick_list, row, scrollable, slider, text,
-    vertical_space,
+    button, column, container, horizontal_space, image, pick_list, row, scrollable, slider, stack,
+    text, toggler, vertical_space,
 };
 use iced::{Alignment, Color, ContentFit, Element, Length, Size, Theme};
 use peripherals_core::catalog::DeviceStatus;
@@ -21,11 +23,12 @@ use assets::DeviceImages;
 use hardware::{
     AudioSnapshot, DetectedDevice, KeyboardSnapshot, MouseSnapshot, RgbEffectKind, RgbZone,
     UiDeviceKind, apply_audio_agc, apply_audio_mic, apply_audio_mute, apply_audio_volume,
-    apply_case_effect, apply_keyboard_brightness, apply_keyboard_effect, apply_keyboard_mode,
-    apply_keyboard_rate, apply_mobo_effect, apply_mouse_dpi_for, apply_mouse_rate_for,
-    apply_mouse_rgb_for, apply_ram_effect, apply_saved_profile, export_diagnostic_report,
-    open_external_url, open_report_form, open_supported_devices_list, read_audio_snapshot,
-    read_keyboard_snapshot, read_mouse_snapshot_for, scan_devices, stop_device_animator,
+    apply_case_effect, apply_headset_eq, apply_keyboard_brightness, apply_keyboard_effect,
+    apply_keyboard_mode, apply_keyboard_rate, apply_mobo_effect, apply_mouse_dpi_for,
+    apply_mouse_rate_for, apply_mouse_rgb_for, apply_ram_effect, apply_saved_profile,
+    export_diagnostic_report, open_external_url, open_report_form, open_supported_devices_list,
+    read_audio_snapshot, read_keyboard_snapshot, read_mouse_snapshot_for, scan_devices,
+    stop_device_animator, stop_headset_eq,
 };
 
 const COLOR_PRESETS: &[(u8, u8, u8)] = &[
@@ -93,6 +96,12 @@ enum MouseTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AudioTab {
+    Acoustics,
+    Equalizer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HomeFilter {
     All,
     Mice,
@@ -128,6 +137,8 @@ impl HomeFilter {
 
 struct App {
     window_id: Option<iced::window::Id>,
+    anim_start: std::time::Instant,
+    anim_t: f32,
     images: DeviceImages,
     settings: AppSettings,
     profiles: DeviceProfileStore,
@@ -155,12 +166,17 @@ struct App {
     rgb_speed: u8,
 
     // Audio state
+    audio_tab: AudioTab,
     audio_snapshot: Option<AudioSnapshot>,
     volume: u8,
     mic_gain: u8,
     playback_muted: bool,
     mic_muted: bool,
     agc_enabled: bool,
+    eq_enabled: bool,
+    eq_bands: [f32; 5],
+    bass_boost: u8,
+    spatial_mode: driver_logitech::eq::SpatialMode,
 
     // Keyboard (Corsair) state
     kb_snapshot: Option<KeyboardSnapshot>,
@@ -207,6 +223,7 @@ enum Message {
     WindowCloseRequested(iced::window::Id),
     TrayShow,
     TrayQuit,
+    AnimTick(std::time::Instant),
     SetHomeFilter(HomeFilter),
     SelectDevice(usize),
     GoHome,
@@ -235,6 +252,13 @@ enum Message {
     TogglePlaybackMute,
     ToggleMicMute,
     ToggleAgc,
+    SetAudioTab(AudioTab),
+    ToggleEq,
+    EqBandChanged(usize, f32),
+    ApplyEqPreset([f32; 5]),
+    BassBoostChanged(u8),
+    SpatialModeChanged(driver_logitech::eq::SpatialMode),
+    CommitEq,
 
     // Keyboard (Corsair) actions
     RefreshKeyboard,
@@ -289,6 +313,8 @@ impl App {
 
         let app = Self {
             window_id,
+            anim_start: std::time::Instant::now(),
+            anim_t: 0.0,
             images: DeviceImages::load(),
             settings,
             profiles,
@@ -314,12 +340,17 @@ impl App {
             rgb_b: 238,
             rgb_speed: 3,
 
+            audio_tab: AudioTab::Acoustics,
             audio_snapshot: None,
             volume: 70,
             mic_gain: 80,
             playback_muted: false,
             mic_muted: false,
             agc_enabled: false,
+            eq_enabled: false,
+            eq_bands: [0.0; 5],
+            bass_boost: 0,
+            spatial_mode: driver_logitech::eq::SpatialMode::Off,
 
             kb_snapshot: None,
             kb_brightness: 100,
@@ -390,6 +421,30 @@ impl App {
         }
     }
 
+    fn commit_audio_dsp(&mut self) {
+        let dsp = driver_logitech::eq::AudioDspSettings {
+            enabled: self.eq_enabled,
+            bands_db: self.eq_bands,
+            bass_boost_percent: self.bass_boost,
+            spatial_mode: self.spatial_mode,
+        };
+        let filter = self.current_audio_filter().map(str::to_string);
+        match apply_headset_eq(dsp) {
+            Ok(msg) => {
+                if let Some(key) = filter {
+                    let entry = self.profiles.audio.entry(key).or_default();
+                    entry.eq_enabled = Some(self.eq_enabled);
+                    entry.eq_bands_db = Some(self.eq_bands);
+                    entry.bass_boost_percent = Some(self.bass_boost);
+                    entry.spatial_mode = Some(self.spatial_mode.as_key().to_string());
+                    let _ = self.profiles.save_default();
+                }
+                self.set_ok(msg);
+            }
+            Err(e) => self.set_err(e),
+        }
+    }
+
     fn load_mouse(&mut self) {
         match read_mouse_snapshot_for(self.selected.as_ref()) {
             Ok(snap) => {
@@ -403,6 +458,22 @@ impl App {
     }
 
     fn load_audio(&mut self, filter: Option<&str>) {
+        if let Some(key) = filter {
+            if let Some(saved) = self.profiles.audio.get(key) {
+                if let Some(en) = saved.eq_enabled {
+                    self.eq_enabled = en;
+                }
+                if let Some(bands) = saved.eq_bands_db {
+                    self.eq_bands = bands;
+                }
+                if let Some(bass) = saved.bass_boost_percent {
+                    self.bass_boost = bass;
+                }
+                if let Some(sp) = saved.spatial_mode.as_deref() {
+                    self.spatial_mode = driver_logitech::eq::SpatialMode::from_key(sp);
+                }
+            }
+        }
         match read_audio_snapshot(filter) {
             Ok(snap) => {
                 if let Some(v) = snap.volume_percent {
@@ -447,13 +518,32 @@ impl App {
     }
 
     fn subscription(&self) -> iced::Subscription<Message> {
-        iced::Subscription::batch([
+        let needs_anim = self.window_id.is_some()
+            && !self.show_settings
+            && match self.selected.as_ref().map(|d| d.kind) {
+                Some(UiDeviceKind::Mouse) => self.rgb_mode.needs_speed(),
+                Some(UiDeviceKind::Keyboard) => self.kb_effect.needs_speed(),
+                Some(
+                    UiDeviceKind::Motherboard
+                    | UiDeviceKind::CaseController
+                    | UiDeviceKind::Memory,
+                ) => self.sys_effect.needs_speed(),
+                _ => false,
+            };
+
+        let mut subs = vec![
             iced::window::close_requests().map(Message::WindowCloseRequested),
             tray::subscription().map(|ev| match ev {
                 tray::TrayEvent::Show => Message::TrayShow,
                 tray::TrayEvent::Quit => Message::TrayQuit,
             }),
-        ])
+        ];
+
+        if needs_anim {
+            subs.push(iced::window::frames().map(Message::AnimTick));
+        }
+
+        iced::Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Message) -> iced::Task<Message> {
@@ -665,6 +755,7 @@ impl App {
                     }
                     return iced::window::close(id);
                 } else {
+                    stop_headset_eq();
                     return iced::exit();
                 }
             }
@@ -678,7 +769,11 @@ impl App {
                 }
             }
             Message::TrayQuit => {
+                stop_headset_eq();
                 return iced::exit();
+            }
+            Message::AnimTick(now) => {
+                self.anim_t = now.saturating_duration_since(self.anim_start).as_secs_f32();
             }
             Message::SetHomeFilter(filter) => {
                 self.home_filter = filter;
@@ -874,6 +969,31 @@ impl App {
                     }
                     Err(e) => self.set_err(format!("Error cambiando AGC: {e}")),
                 }
+            }
+            Message::SetAudioTab(tab) => self.audio_tab = tab,
+            Message::ToggleEq => {
+                self.eq_enabled = !self.eq_enabled;
+                self.commit_audio_dsp();
+            }
+            Message::EqBandChanged(idx, val) => {
+                if let Some(slot) = self.eq_bands.get_mut(idx) {
+                    *slot = (val * 2.0).round() / 2.0; // 0.5 dB steps
+                }
+            }
+            Message::ApplyEqPreset(bands) => {
+                self.eq_bands = bands;
+                self.eq_enabled = true;
+                self.commit_audio_dsp();
+            }
+            Message::BassBoostChanged(pct) => {
+                self.bass_boost = pct;
+            }
+            Message::SpatialModeChanged(mode) => {
+                self.spatial_mode = mode;
+                self.commit_audio_dsp();
+            }
+            Message::CommitEq => {
+                self.commit_audio_dsp();
             }
 
             // Keyboard (Corsair)
@@ -1092,9 +1212,18 @@ impl App {
         if let Some(UpdateStatus::UpdateAvailable { latest, .. }) = &self.update_status {
             right = right.push(
                 button(
-                    text(format!("↑ v{latest}"))
-                        .size(12)
-                        .wrapping(text::Wrapping::None),
+                    row![
+                        icons::render(
+                            icons::Icon::Download,
+                            14.0,
+                            Color::from_rgb(0.04, 0.06, 0.09)
+                        ),
+                        text(format!("v{latest}"))
+                            .size(12)
+                            .wrapping(text::Wrapping::None),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
                 )
                 .padding([6, 12])
                 .style(theme::primary_btn)
@@ -1113,16 +1242,38 @@ impl App {
                 .style(theme::card_style),
             )
             .push(
-                button(text(self.i18n.t("scan")).size(12))
-                    .padding([7, 14])
-                    .style(theme::secondary_btn)
-                    .on_press(Message::ScanDevices),
+                button(
+                    row![
+                        icons::render(icons::Icon::Refresh, 14.0, theme::TEXT_PRIMARY),
+                        text(self.i18n.t("scan")).size(12),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([7, 14])
+                .style(theme::secondary_btn)
+                .on_press(Message::ScanDevices),
             )
             .push(
-                button(text(self.i18n.t("settings")).size(12))
-                    .padding([7, 14])
-                    .style(theme::nav_btn(self.show_settings))
-                    .on_press(Message::OpenSettings),
+                button(
+                    row![
+                        icons::render(
+                            icons::Icon::Settings,
+                            14.0,
+                            if self.show_settings {
+                                theme::ACCENT_CYAN
+                            } else {
+                                theme::TEXT_MUTED
+                            }
+                        ),
+                        text(self.i18n.t("settings")).size(12),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([7, 14])
+                .style(theme::nav_btn(self.show_settings))
+                .on_press(Message::OpenSettings),
             );
 
         container(
@@ -1221,16 +1372,26 @@ impl App {
         let filter_btn = |label: String, filter: HomeFilter| -> Element<'_, Message> {
             let active = self.home_filter == filter;
             let count = count_for(filter);
+            let icon = match filter {
+                HomeFilter::All => icons::Icon::Grid,
+                HomeFilter::Mice => icons::Icon::Mouse,
+                HomeFilter::Keyboards => icons::Icon::Keyboard,
+                HomeFilter::Audio => icons::Icon::Headphones,
+                HomeFilter::System => icons::Icon::Cpu,
+            };
+            let icon_color = if active {
+                theme::ACCENT_CYAN
+            } else {
+                theme::TEXT_MUTED
+            };
             button(
                 row![
+                    icons::render(icon, 16.0, icon_color),
                     text(label).size(13),
                     horizontal_space(),
-                    text(format!("{count}")).size(12).color(if active {
-                        theme::ACCENT_CYAN
-                    } else {
-                        theme::TEXT_MUTED
-                    }),
+                    text(format!("{count}")).size(12).color(icon_color),
                 ]
+                .spacing(10)
                 .align_y(Alignment::Center),
             )
             .width(Length::Fill)
@@ -1362,22 +1523,10 @@ impl App {
             .cloned();
 
         let toggle_btn = |active: bool, msg: Message| {
-            let label = if active {
-                self.i18n.t("enabled")
-            } else {
-                self.i18n.t("disabled")
-            };
-            button(
-                text(label)
-                    .size(12)
-                    .wrapping(text::Wrapping::None)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .width(Length::Fill),
-            )
-            .width(Length::Fixed(112.0))
-            .padding([8, 12])
-            .style(theme::nav_btn(active))
-            .on_press(msg)
+            toggler(active)
+                .size(22.0)
+                .style(theme::hub_toggler)
+                .on_toggle(move |_| msg.clone())
         };
 
         let lang_card = container(
@@ -1767,6 +1916,13 @@ impl App {
             .padding([28, 40])
             .max_width(860),
         )
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new()
+                .width(5)
+                .margin(2)
+                .scroller_width(5),
+        ))
+        .style(theme::hub_scrollable)
         .width(Length::Fill)
         .height(Length::Fill);
 
@@ -1875,16 +2031,29 @@ impl App {
                 ]
                 .spacing(8)
                 .width(Length::Fill),
-                container(
-                    image(self.images.for_kind(UiDeviceKind::Mouse))
-                        .content_fit(ContentFit::Contain)
-                        .width(Length::Fixed(340.0))
-                        .height(Length::Fixed(340.0)),
-                )
+                stack![
+                    glow::AmbientGlow::from_effect(
+                        self.rgb_mode,
+                        self.rgb_r,
+                        self.rgb_g,
+                        self.rgb_b,
+                        self.rgb_speed,
+                        self.anim_t,
+                    )
+                    .view(),
+                    container(
+                        image(self.images.for_kind(UiDeviceKind::Mouse))
+                            .content_fit(ContentFit::Contain)
+                            .width(Length::Fixed(340.0))
+                            .height(Length::Fixed(340.0)),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+                ]
                 .width(Length::Fill)
-                .height(Length::Fill)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill),
+                .height(Length::Fill),
                 row![
                     container(text(" "))
                         .width(Length::Fixed(12.0))
@@ -2135,16 +2304,31 @@ impl App {
             .map(|s| format!("hw:{} ({})", s.card_index, s.card_name))
             .unwrap_or_else(|| dev.connection.clone());
 
-        let left_rail = container(
-            column![
-                text("ESTUDIO DE AUDIO")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
-                button(text("Acústica y Mic").size(13))
+        let mut rail_col = column![
+            text("ESTUDIO DE AUDIO")
+                .size(11)
+                .color(theme::TEXT_MUTED),
+            button(text("Acústica y Mic").size(13))
+                .width(Length::Fill)
+                .padding([11, 14])
+                .style(theme::nav_btn(self.audio_tab == AudioTab::Acoustics))
+                .on_press(Message::SetAudioTab(AudioTab::Acoustics)),
+        ]
+        .spacing(10)
+        .padding(16);
+
+        if dev.kind == UiDeviceKind::Headset {
+            rail_col = rail_col.push(
+                button(text("Ecualizador (EQ)").size(13))
                     .width(Length::Fill)
                     .padding([11, 14])
-                    .style(theme::nav_btn(true)),
-                vertical_space(),
+                    .style(theme::nav_btn(self.audio_tab == AudioTab::Equalizer))
+                    .on_press(Message::SetAudioTab(AudioTab::Equalizer)),
+            );
+        }
+
+        let left_rail = container(
+            rail_col.push(vertical_space()).push(
                 container(
                     column![
                         row![
@@ -2163,9 +2347,7 @@ impl App {
                 .width(Length::Fill)
                 .padding(14)
                 .style(theme::card_style),
-            ]
-            .spacing(10)
-            .padding(16),
+            ),
         )
         .width(Length::Fixed(220.0))
         .height(Length::Fill)
@@ -2276,17 +2458,205 @@ impl App {
                 ]
                 .spacing(3),
                 horizontal_space(),
-                button(text(if self.agc_enabled { "Activado" } else { "Desactivado" }).size(12))
-                    .padding([7, 14])
-                    .style(theme::nav_btn(self.agc_enabled))
-                    .on_press(Message::ToggleAgc),
+                toggler(self.agc_enabled)
+                    .size(22.0)
+                    .style(theme::hub_toggler)
+                    .on_toggle(|_| Message::ToggleAgc),
             ]
             .align_y(Alignment::Center),
         )
         .padding(16)
         .style(theme::card_style);
 
-        let right_panel = container(
+        let right_content: Element<'_, Message> = if dev.kind == UiDeviceKind::Headset
+            && self.audio_tab == AudioTab::Equalizer
+        {
+            let mut preset_row = row![].spacing(6);
+            for &(name, bands) in driver_logitech::eq::EQ_PRESETS {
+                let active = self.eq_enabled
+                    && self
+                        .eq_bands
+                        .iter()
+                        .zip(bands.iter())
+                        .all(|(a, b)| (a - b).abs() < 0.05);
+                preset_row = preset_row.push(
+                    button(
+                        text(name)
+                            .size(11)
+                            .wrapping(text::Wrapping::None),
+                    )
+                    .padding([6, 10])
+                    .style(theme::nav_btn(active))
+                    .on_press(Message::ApplyEqPreset(bands)),
+                );
+            }
+
+            let mut bands_col = column![].spacing(8);
+            for (idx, (label, _freq)) in driver_logitech::eq::EQ_BANDS.iter().enumerate() {
+                let val = self.eq_bands[idx];
+                bands_col = bands_col.push(
+                    column![
+                        row![
+                            text(*label).size(12).color(theme::TEXT_PRIMARY),
+                            horizontal_space(),
+                            text(format!("{:+.1} dB", val))
+                                .size(12)
+                                .color(theme::ACCENT_CYAN),
+                        ]
+                        .align_y(Alignment::Center),
+                        slider(-12.0..=12.0, val, move |v| Message::EqBandChanged(idx, v))
+                            .step(0.5)
+                            .on_release(Message::CommitEq)
+                            .style(theme::hub_slider),
+                    ]
+                    .spacing(3),
+                );
+            }
+
+            let spatial_row = row![
+                button(
+                    text(driver_logitech::eq::SpatialMode::Off.label())
+                        .size(11)
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([8, 6])
+                .style(theme::nav_btn(
+                    self.spatial_mode == driver_logitech::eq::SpatialMode::Off
+                ))
+                .on_press(Message::SpatialModeChanged(
+                    driver_logitech::eq::SpatialMode::Off
+                )),
+                button(
+                    text(driver_logitech::eq::SpatialMode::Gaming.label())
+                        .size(11)
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([8, 6])
+                .style(theme::nav_btn(
+                    self.spatial_mode == driver_logitech::eq::SpatialMode::Gaming
+                ))
+                .on_press(Message::SpatialModeChanged(
+                    driver_logitech::eq::SpatialMode::Gaming
+                )),
+                button(
+                    text(driver_logitech::eq::SpatialMode::Cinema.label())
+                        .size(11)
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([8, 6])
+                .style(theme::nav_btn(
+                    self.spatial_mode == driver_logitech::eq::SpatialMode::Cinema
+                ))
+                .on_press(Message::SpatialModeChanged(
+                    driver_logitech::eq::SpatialMode::Cinema
+                )),
+            ]
+            .spacing(6);
+
+            let enhance_card = container(
+                column![
+                    text("REALCE Y AUDIO ESPACIAL")
+                        .size(11)
+                        .color(theme::TEXT_MUTED),
+                    column![
+                        row![
+                            text("Realce de graves (Bass Boost)")
+                                .size(12)
+                                .color(theme::TEXT_PRIMARY),
+                            horizontal_space(),
+                            text(format!("{}%", self.bass_boost))
+                                .size(12)
+                                .color(theme::ACCENT_CYAN),
+                        ]
+                        .align_y(Alignment::Center),
+                        slider(0..=100, self.bass_boost, Message::BassBoostChanged)
+                            .on_release(Message::CommitEq)
+                            .style(theme::hub_slider),
+                    ]
+                    .spacing(4),
+                    column![
+                        text("Audio Espacial / Surround Virtual")
+                            .size(12)
+                            .color(theme::TEXT_PRIMARY),
+                        spatial_row,
+                    ]
+                    .spacing(6),
+                ]
+                .spacing(12),
+            )
+            .width(Length::Fill)
+            .padding(16)
+            .style(theme::card_style);
+
+            scrollable(
+                column![
+                    row![
+                        column![
+                            text("Ecualizador y DSP")
+                                .size(16)
+                                .color(theme::TEXT_PRIMARY),
+                            text("Procesamiento PipeWire en tiempo real (salida 'L-Hub EQ').")
+                                .size(11)
+                                .color(theme::TEXT_MUTED),
+                        ]
+                        .spacing(3)
+                        .width(Length::Fill),
+                        toggler(self.eq_enabled)
+                            .size(22.0)
+                            .style(theme::hub_toggler)
+                            .on_toggle(|_| Message::ToggleEq),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                    enhance_card,
+                    container(
+                        column![
+                            text("PRESETS DE EQ").size(11).color(theme::TEXT_MUTED),
+                            preset_row,
+                        ]
+                        .spacing(8),
+                    )
+                    .width(Length::Fill)
+                    .padding(12)
+                    .style(theme::card_style),
+                    container(bands_col)
+                        .width(Length::Fill)
+                        .padding(14)
+                        .style(theme::card_style),
+                    button(
+                        text("Aplicar y guardar perfil de audio")
+                            .size(13)
+                            .width(Length::Fill)
+                            .align_x(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding([10, 16])
+                    .style(theme::primary_btn)
+                    .on_press(Message::CommitEq),
+                ]
+                .spacing(10)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: 12.0,
+                    bottom: 8.0,
+                    left: 0.0,
+                }),
+            )
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(5)
+                    .margin(2)
+                    .scroller_width(5),
+            ))
+            .style(theme::hub_scrollable)
+            .into()
+        } else {
             scrollable(
                 column![
                     text("Mezclador USB").size(16).color(theme::TEXT_PRIMARY),
@@ -2297,13 +2667,29 @@ impl App {
                     mic_card,
                     agc_card,
                 ]
-                .spacing(14),
-            ),
-        )
-        .width(Length::Fixed(390.0))
-        .height(Length::Fill)
-        .padding(22)
-        .style(theme::panel_style);
+                .spacing(14)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: 12.0,
+                    bottom: 8.0,
+                    left: 0.0,
+                }),
+            )
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(5)
+                    .margin(2)
+                    .scroller_width(5),
+            ))
+            .style(theme::hub_scrollable)
+            .into()
+        };
+
+        let right_panel = container(right_content)
+            .width(Length::Fixed(390.0))
+            .height(Length::Fill)
+            .padding(22)
+            .style(theme::panel_style);
 
         row![left_rail, stage, right_panel]
             .width(Length::Fill)
@@ -2386,16 +2772,29 @@ impl App {
                 ]
                 .spacing(8)
                 .width(Length::Fill),
-                container(
-                    image(self.images.for_kind(UiDeviceKind::Keyboard))
-                        .content_fit(ContentFit::Contain)
-                        .width(Length::Fixed(390.0))
-                        .height(Length::Fixed(340.0)),
-                )
+                stack![
+                    glow::AmbientGlow::from_effect(
+                        self.kb_effect,
+                        self.kb_r,
+                        self.kb_g,
+                        self.kb_b,
+                        self.kb_speed,
+                        self.anim_t,
+                    )
+                    .view(),
+                    container(
+                        image(self.images.for_kind(UiDeviceKind::Keyboard))
+                            .content_fit(ContentFit::Contain)
+                            .width(Length::Fixed(390.0))
+                            .height(Length::Fixed(340.0)),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+                ]
                 .width(Length::Fill)
-                .height(Length::Fill)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill),
+                .height(Length::Fill),
                 row![
                     container(text(" "))
                         .width(Length::Fixed(12.0))
@@ -2716,16 +3115,29 @@ impl App {
                 ]
                 .spacing(8)
                 .width(Length::Fill),
-                container(
-                    image(self.images.for_kind(dev.kind))
-                        .content_fit(ContentFit::Contain)
-                        .width(Length::Fixed(360.0))
-                        .height(Length::Fixed(360.0)),
-                )
+                stack![
+                    glow::AmbientGlow::from_effect(
+                        self.sys_effect,
+                        self.sys_r,
+                        self.sys_g,
+                        self.sys_b,
+                        self.sys_speed,
+                        self.anim_t,
+                    )
+                    .view(),
+                    container(
+                        image(self.images.for_kind(dev.kind))
+                            .content_fit(ContentFit::Contain)
+                            .width(Length::Fixed(360.0))
+                            .height(Length::Fixed(360.0)),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+                ]
                 .width(Length::Fill)
-                .height(Length::Fill)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill),
+                .height(Length::Fill),
                 row![
                     container(text(" "))
                         .width(Length::Fixed(12.0))

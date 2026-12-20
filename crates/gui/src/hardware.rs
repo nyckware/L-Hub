@@ -5,6 +5,7 @@ use alsa::card::Iter as CardIter;
 use driver_asus::{AsusAuraMotherboard, AsusMotherboardRgbAnimator, AsusRgbAnimator, AsusRogMouse};
 use driver_corsair::{BragiMode, CorsairBragiKeyboard, CorsairRgbAnimator};
 use driver_logitech::LogitechAudioDevice;
+use driver_logitech::eq::{AudioDspSettings, PipewireEqualizer, SpatialMode};
 use driver_logitech::hidpp::LogitechHidppDevice;
 use driver_nzxt::{NzxtRgbAnimator, NzxtSmartDevice};
 use driver_ram::{EneRamController, RamRgbAnimator};
@@ -885,6 +886,23 @@ pub fn apply_saved_profile(store: &DeviceProfileStore, devices: &[DetectedDevice
                             ok = true;
                         }
                     }
+                    let bass = ap.bass_boost_percent.unwrap_or(0);
+                    let spatial = ap
+                        .spatial_mode
+                        .as_deref()
+                        .map(SpatialMode::from_key)
+                        .unwrap_or(SpatialMode::Off);
+                    if ap.eq_enabled == Some(true) || bass > 0 || spatial != SpatialMode::Off {
+                        let dsp = AudioDspSettings {
+                            enabled: ap.eq_enabled.unwrap_or(false),
+                            bands_db: ap.eq_bands_db.unwrap_or([0.0; 5]),
+                            bass_boost_percent: bass,
+                            spatial_mode: spatial,
+                        };
+                        if apply_headset_eq(dsp).is_ok() {
+                            ok = true;
+                        }
+                    }
                     if ok {
                         applied += 1;
                     }
@@ -894,6 +912,14 @@ pub fn apply_saved_profile(store: &DeviceProfileStore, devices: &[DetectedDevice
     }
 
     applied
+}
+
+pub fn apply_headset_eq(dsp: AudioDspSettings) -> Result<String, String> {
+    PipewireEqualizer::global().apply(dsp)
+}
+
+pub fn stop_headset_eq() {
+    PipewireEqualizer::global().stop();
 }
 
 /// Builds an anonymized Markdown hardware diagnostic report (no serial numbers).

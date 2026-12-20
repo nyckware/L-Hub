@@ -73,6 +73,14 @@ pub struct AudioProfile {
     pub mic_gain_percent: Option<u8>,
     pub mic_muted: Option<bool>,
     pub agc_enabled: Option<bool>,
+    #[serde(default)]
+    pub eq_enabled: Option<bool>,
+    #[serde(default)]
+    pub eq_bands_db: Option<[f32; 5]>,
+    #[serde(default)]
+    pub bass_boost_percent: Option<u8>,
+    #[serde(default)]
+    pub spatial_mode: Option<String>,
 }
 
 /// Persistent per-device state stored in `~/.config/l-hub/profiles/default.toml`.
