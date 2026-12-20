@@ -4,6 +4,12 @@ All notable changes to **L-Hub** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-20
+
+### Fixed
+- **Wayland Minimize-to-Tray:** Switched the GUI lifecycle from `iced::application` to `iced::daemon` so closing the window (`X`) with **Minimize to system tray on close** enabled genuinely closes the Wayland/X11 surface and removes the app from the taskbar while keeping L-Hub, RGB animators, and the system tray icon running in the background.
+- **Silent `--minimized` Startup:** Starting with `--minimized` now launches directly into the system tray without opening or flashing a window first.
+
 ## [0.1.2] - 2026-12-20
 
 ### Added

@@ -40,8 +40,7 @@ const COLOR_PRESETS: &[(u8, u8, u8)] = &[
     (255, 255, 255), // White
 ];
 
-pub fn main() -> iced::Result {
-    let start_minimized = std::env::args().any(|a| a == "--minimized");
+fn main_window_settings() -> iced::window::Settings {
     let app_icon = iced::window::icon::from_file_data(assets::APP_ICON_PNG, None).ok();
     #[cfg(target_os = "linux")]
     let platform_specific = iced::window::settings::PlatformSpecific {
@@ -51,17 +50,19 @@ pub fn main() -> iced::Result {
     #[cfg(not(target_os = "linux"))]
     let platform_specific = iced::window::settings::PlatformSpecific::default();
 
-    iced::application("L-Hub", App::update, App::view)
-        .theme(|_| Theme::Dark)
+    iced::window::Settings {
+        size: Size::new(1160.0, 720.0),
+        exit_on_close_request: false,
+        icon: app_icon,
+        platform_specific,
+        ..Default::default()
+    }
+}
+
+pub fn main() -> iced::Result {
+    iced::daemon("L-Hub", App::update, App::view)
+        .theme(|_, _| Theme::Dark)
         .subscription(App::subscription)
-        .window(iced::window::Settings {
-            size: Size::new(1160.0, 720.0),
-            visible: !start_minimized,
-            exit_on_close_request: false,
-            icon: app_icon,
-            platform_specific,
-            ..Default::default()
-        })
         .run_with(App::new)
 }
 
@@ -126,6 +127,7 @@ impl HomeFilter {
 }
 
 struct App {
+    window_id: Option<iced::window::Id>,
     images: DeviceImages,
     settings: AppSettings,
     profiles: DeviceProfileStore,
@@ -261,6 +263,14 @@ enum Message {
 
 impl App {
     fn new() -> (Self, iced::Task<Message>) {
+        let start_minimized = std::env::args().any(|a| a == "--minimized");
+        let (window_id, open_task) = if start_minimized {
+            (None, iced::Task::none())
+        } else {
+            let (id, task) = iced::window::open(main_window_settings());
+            (Some(id), task.discard())
+        };
+
         let settings = AppSettings::load();
         let profiles = DeviceProfileStore::load_default();
         let i18n = I18n::load(&settings.language);
@@ -278,6 +288,7 @@ impl App {
         };
 
         let app = Self {
+            window_id,
             images: DeviceImages::load(),
             settings,
             profiles,
@@ -327,7 +338,7 @@ impl App {
             sys_g: 211,
             sys_b: 238,
         };
-        let startup_task = if app.settings.auto_check_updates {
+        let update_task = if app.settings.auto_check_updates {
             let repo = app.settings.update_repo.clone();
             iced::Task::perform(
                 async move { check_github_update(&repo, env!("CARGO_PKG_VERSION")) },
@@ -339,7 +350,7 @@ impl App {
         } else {
             iced::Task::none()
         };
-        (app, startup_task)
+        (app, iced::Task::batch([open_task, update_task]))
     }
 
     fn set_ok(&mut self, msg: impl Into<String>) {
@@ -649,19 +660,22 @@ impl App {
             }
             Message::WindowCloseRequested(id) => {
                 if self.settings.minimize_to_tray {
-                    return iced::window::change_mode(id, iced::window::Mode::Hidden);
+                    if self.window_id == Some(id) {
+                        self.window_id = None;
+                    }
+                    return iced::window::close(id);
                 } else {
                     return iced::exit();
                 }
             }
             Message::TrayShow => {
-                return iced::window::get_latest().then(|maybe_id| match maybe_id {
-                    Some(id) => iced::Task::batch([
-                        iced::window::change_mode(id, iced::window::Mode::Windowed),
-                        iced::window::gain_focus(id),
-                    ]),
-                    None => iced::Task::none(),
-                });
+                if let Some(id) = self.window_id {
+                    return iced::window::gain_focus(id);
+                } else {
+                    let (id, open_task) = iced::window::open(main_window_settings());
+                    self.window_id = Some(id);
+                    return open_task.discard();
+                }
             }
             Message::TrayQuit => {
                 return iced::exit();
@@ -1017,7 +1031,7 @@ impl App {
         iced::Task::none()
     }
 
-    fn view(&self) -> Element<'_, Message> {
+    fn view(&self, _window: iced::window::Id) -> Element<'_, Message> {
         let topbar = self.view_topbar();
         let body: Element<'_, Message> = if self.show_settings {
             self.view_settings()
