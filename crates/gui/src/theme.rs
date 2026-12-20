@@ -1,6 +1,6 @@
 use iced::gradient;
 use iced::overlay::menu;
-use iced::widget::{button, container, pick_list, scrollable, slider, toggler};
+use iced::widget::{button, container, pick_list, scrollable, slider, text_input, toggler};
 use iced::{Background, Border, Color, Gradient, Radians, Shadow, Theme, Vector};
 
 pub const BG_BASE: Color = Color::from_rgb(0.043, 0.051, 0.071); // #0b0d12
@@ -73,6 +73,47 @@ pub fn pill_style(_theme: &Theme) -> container::Style {
         },
         text_color: Some(ACCENT_CYAN),
         ..Default::default()
+    }
+}
+
+pub fn toast_ok_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color::from_rgba(0.055, 0.145, 0.125, 0.96))),
+        border: Border {
+            color: Color::from_rgba(0.204, 0.827, 0.600, 0.55),
+            width: 1.2,
+            radius: 999.0.into(),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 18.0,
+        },
+        text_color: Some(TEXT_PRIMARY),
+    }
+}
+
+pub fn modal_backdrop_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color::from_rgba(0.02, 0.03, 0.05, 0.72))),
+        ..Default::default()
+    }
+}
+
+pub fn modal_card_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(BG_SURFACE)),
+        border: Border {
+            color: Color::from_rgba(0.133, 0.827, 0.933, 0.35),
+            width: 1.2,
+            radius: 18.0.into(),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.65),
+            offset: Vector::new(0.0, 14.0),
+            blur_radius: 36.0,
+        },
+        text_color: Some(TEXT_PRIMARY),
     }
 }
 
@@ -347,5 +388,28 @@ pub fn hub_scrollable(_theme: &Theme, status: scrollable::Status) -> scrollable:
         vertical_rail: rail,
         horizontal_rail: rail,
         gap: None,
+    }
+}
+
+pub fn hub_text_input(_theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let focused = matches!(status, text_input::Status::Focused);
+    let hovered = matches!(status, text_input::Status::Hovered);
+    text_input::Style {
+        background: Background::Color(BG_SURFACE),
+        border: Border {
+            color: if focused {
+                ACCENT_CYAN
+            } else if hovered {
+                Color::from_rgba(0.133, 0.827, 0.933, 0.45)
+            } else {
+                BORDER_SUBTLE
+            },
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        icon: TEXT_MUTED,
+        placeholder: TEXT_MUTED,
+        value: TEXT_PRIMARY,
+        selection: ACCENT_CYAN_DIM,
     }
 }

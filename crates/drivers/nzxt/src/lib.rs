@@ -211,6 +211,41 @@ impl NzxtSmartDevice {
         apply[3] = 0x00;
         self.write_report(&apply)
     }
+
+    /// Sets fixed PWM fan duty (0..=100%) on the selected NZXT fan channels (`channel_mask`: bit 0..2 = fans 1..3).
+    pub fn set_fan_duty(&self, channel_mask: u8, duty_percent: u8) -> Result<(), DeviceError> {
+        let pkt = build_fan_duty_packet(channel_mask, duty_percent);
+        debug!(
+            "NZXT fan duty mask=0x{:02x} duty={}%",
+            channel_mask, duty_percent
+        );
+        self.write_report(&pkt)
+    }
+
+    /// Reads current fan RPMs (channels 1..3) from the NZXT Smart Device V2 status report.
+    pub fn read_fan_rpms(&self) -> Result<Vec<u16>, DeviceError> {
+        let mut req = [0u8; PACKET_SIZE];
+        req[0] = 0x74;
+        req[1] = 0x01;
+        let _ = self.write_report(&req);
+
+        let mut buf = [0u8; PACKET_SIZE];
+        for _ in 0..6 {
+            let n = self
+                .device
+                .read_timeout(&mut buf, 250)
+                .map_err(|e| DeviceError::Io(format!("NZXT read failed: {e}")))?;
+            if n >= 30 && buf[0] == 0x67 && buf[1] == 0x02 {
+                let mut rpms = Vec::with_capacity(3);
+                for ch in 0..3 {
+                    let off = 24 + ch * 2;
+                    rpms.push(u16::from_le_bytes([buf[off], buf[off + 1]]));
+                }
+                return Ok(rpms);
+            }
+        }
+        Ok(vec![0, 0, 0])
+    }
 }
 
 impl LightingCapability for NzxtSmartDevice {
@@ -331,6 +366,18 @@ pub fn build_hue2_effect_packet(
     buf
 }
 
+pub fn build_fan_duty_packet(channel_mask: u8, duty_percent: u8) -> [u8; PACKET_SIZE] {
+    let mut buf = [0u8; PACKET_SIZE];
+    let clamped = duty_percent.min(100);
+    buf[0] = 0x62; // Report ID: Fan control
+    buf[1] = 0x01; // Subcmd: Fixed duty
+    buf[2] = channel_mask;
+    buf[3] = clamped;
+    buf[4] = clamped;
+    buf[5] = clamped;
+    buf
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,5 +398,14 @@ mod tests {
         assert_eq!(pkt[1], 0x03);
         assert_eq!(pkt[2], 0x01);
         assert_eq!([pkt[8], pkt[9], pkt[10]], [0xBB, 0xAA, 0xCC]);
+    }
+
+    #[test]
+    fn fan_duty_packet_clamps_and_targets_channels() {
+        let pkt = build_fan_duty_packet(0x07, 120);
+        assert_eq!(pkt[0], 0x62);
+        assert_eq!(pkt[1], 0x01);
+        assert_eq!(pkt[2], 0x07);
+        assert_eq!([pkt[3], pkt[4], pkt[5]], [100, 100, 100]);
     }
 }

@@ -3,12 +3,13 @@ mod canvas_art;
 mod glow;
 mod hardware;
 mod icons;
+mod monitor;
 mod theme;
 mod tray;
 
 use iced::widget::{
     button, column, container, horizontal_space, image, pick_list, row, scrollable, slider, stack,
-    text, toggler, vertical_space,
+    text, text_input, toggler, vertical_space,
 };
 use iced::{Alignment, Color, ContentFit, Element, Length, Size, Theme};
 use peripherals_core::catalog::DeviceStatus;
@@ -23,12 +24,13 @@ use assets::DeviceImages;
 use hardware::{
     AudioSnapshot, DetectedDevice, KeyboardSnapshot, MouseSnapshot, RgbEffectKind, RgbZone,
     UiDeviceKind, apply_audio_agc, apply_audio_mic, apply_audio_mute, apply_audio_volume,
-    apply_case_effect, apply_headset_eq, apply_keyboard_brightness, apply_keyboard_effect,
-    apply_keyboard_mode, apply_keyboard_rate, apply_mobo_effect, apply_mouse_dpi_for,
-    apply_mouse_rate_for, apply_mouse_rgb_for, apply_ram_effect, apply_saved_profile,
-    export_diagnostic_report, open_external_url, open_report_form, open_supported_devices_list,
-    read_audio_snapshot, read_keyboard_snapshot, read_mouse_snapshot_for, scan_devices,
-    stop_device_animator, stop_headset_eq,
+    apply_case_effect, apply_case_fan_duty, apply_headset_eq, apply_keyboard_brightness,
+    apply_keyboard_effect, apply_keyboard_mode, apply_keyboard_rate, apply_mobo_effect,
+    apply_mouse_dpi_for, apply_mouse_rate_for, apply_mouse_rgb_for, apply_ram_effect,
+    apply_saved_profile, apply_sync_all_rgb, export_diagnostic_report, open_external_url,
+    open_report_form, open_supported_devices_list, read_audio_snapshot, read_case_fan_rpms,
+    read_keyboard_snapshot, read_mouse_snapshot_for, scan_devices, stop_device_animator,
+    stop_headset_eq,
 };
 
 const COLOR_PRESETS: &[(u8, u8, u8)] = &[
@@ -55,6 +57,7 @@ fn main_window_settings() -> iced::window::Settings {
 
     iced::window::Settings {
         size: Size::new(1160.0, 720.0),
+        min_size: Some(Size::new(1160.0, 720.0)),
         exit_on_close_request: false,
         icon: app_icon,
         platform_specific,
@@ -102,6 +105,12 @@ enum AudioTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaseTab {
+    Lighting,
+    Fans,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HomeFilter {
     All,
     Mice,
@@ -144,14 +153,18 @@ struct App {
     profiles: DeviceProfileStore,
     i18n: I18n,
     show_settings: bool,
+    show_rgb_sync: bool,
+    show_profiles_modal: bool,
     update_status: Option<UpdateStatus>,
     update_install_state: UpdateInstallState,
     last_report_msg: Option<String>,
+    new_profile_name: String,
     devices: Vec<DetectedDevice>,
     home_filter: HomeFilter,
     selected: Option<DetectedDevice>,
     status_msg: String,
     status_is_error: bool,
+    toast_until: Option<std::time::Instant>,
 
     // Mouse state
     mouse_tab: MouseTab,
@@ -189,19 +202,37 @@ struct App {
     kb_g: u8,
     kb_b: u8,
 
-    // System RGB state (Motherboard ASUS Aura & Gabinete NZXT)
+    // System RGB & Case Fans state
+    case_tab: CaseTab,
+    case_fan_duty: u8,
+    case_fan_rpms: Vec<u16>,
     sys_effect: RgbEffectKind,
     sys_zone: String,
     sys_speed: u8,
     sys_r: u8,
     sys_g: u8,
     sys_b: u8,
+
+    // Global RGB Sync All state
+    sync_effect: RgbEffectKind,
+    sync_speed: u8,
+    sync_r: u8,
+    sync_g: u8,
+    sync_b: u8,
 }
 
 #[derive(Debug, Clone)]
 enum Message {
     ScanDevices,
     OpenSettings,
+    OpenRgbSync,
+    SwitchProfile(String),
+    ToggleProfilesModal(bool),
+    NewProfileNameChanged(String),
+    CreateProfile,
+    DeleteProfile(String),
+    HotPlugDetected,
+    LowBatteryAlert { device: String, percent: u8 },
     SetLanguage(String),
     ToggleAutostart,
     ToggleStartMinimized,
@@ -283,6 +314,17 @@ enum Message {
     SysGreenChanged(u8),
     SysBlueChanged(u8),
     ApplySysRgb,
+    SetCaseTab(CaseTab),
+    CaseFanDutyChanged(u8),
+    ApplyCaseFanDuty(u8),
+    RefreshCaseFans,
+    SyncEffectChanged(RgbEffectKind),
+    SyncSpeedChanged(u8),
+    SyncPresetSelected(u8, u8, u8),
+    SyncRedChanged(u8),
+    SyncGreenChanged(u8),
+    SyncBlueChanged(u8),
+    ApplySyncAllRgb,
 }
 
 impl App {
@@ -296,7 +338,7 @@ impl App {
         };
 
         let settings = AppSettings::load();
-        let profiles = DeviceProfileStore::load_default();
+        let profiles = DeviceProfileStore::load_named(&settings.active_profile);
         let i18n = I18n::load(&settings.language);
         let devices = scan_devices();
         let count = devices.len();
@@ -320,14 +362,18 @@ impl App {
             profiles,
             i18n,
             show_settings: false,
+            show_rgb_sync: false,
+            show_profiles_modal: false,
             update_status: None,
             update_install_state: UpdateInstallState::Idle,
             last_report_msg: None,
+            new_profile_name: String::new(),
             devices,
             home_filter: HomeFilter::All,
             selected: None,
             status_msg,
             status_is_error: false,
+            toast_until: None,
 
             mouse_tab: MouseTab::Sensitivity,
             mouse_snapshot: None,
@@ -362,12 +408,21 @@ impl App {
             kb_g: 211,
             kb_b: 238,
 
+            case_tab: CaseTab::Lighting,
+            case_fan_duty: 60,
+            case_fan_rpms: vec![0, 0, 0],
             sys_effect: RgbEffectKind::Static,
             sys_zone: "rgb1".to_string(),
             sys_speed: 3,
             sys_r: 34,
             sys_g: 211,
             sys_b: 238,
+
+            sync_effect: RgbEffectKind::RainbowWave,
+            sync_speed: 3,
+            sync_r: 34,
+            sync_g: 211,
+            sync_b: 238,
         };
         let update_task = if app.settings.auto_check_updates {
             let repo = app.settings.update_repo.clone();
@@ -384,14 +439,20 @@ impl App {
         (app, iced::Task::batch([open_task, update_task]))
     }
 
+    fn save_active_profile(&self) {
+        let _ = self.profiles.save_named(&self.settings.active_profile);
+    }
+
     fn set_ok(&mut self, msg: impl Into<String>) {
         self.status_msg = msg.into();
         self.status_is_error = false;
+        self.toast_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
     }
 
     fn set_err(&mut self, msg: impl Into<String>) {
         self.status_msg = msg.into();
         self.status_is_error = true;
+        self.toast_until = None;
     }
 
     fn handle_update_status(&mut self, status: UpdateStatus, silent: bool) {
@@ -437,7 +498,7 @@ impl App {
                     entry.eq_bands_db = Some(self.eq_bands);
                     entry.bass_boost_percent = Some(self.bass_boost);
                     entry.spatial_mode = Some(self.spatial_mode.as_key().to_string());
-                    let _ = self.profiles.save_default();
+                    self.save_active_profile();
                 }
                 self.set_ok(msg);
             }
@@ -519,23 +580,32 @@ impl App {
 
     fn subscription(&self) -> iced::Subscription<Message> {
         let needs_anim = self.window_id.is_some()
-            && !self.show_settings
-            && match self.selected.as_ref().map(|d| d.kind) {
-                Some(UiDeviceKind::Mouse) => self.rgb_mode.needs_speed(),
-                Some(UiDeviceKind::Keyboard) => self.kb_effect.needs_speed(),
-                Some(
-                    UiDeviceKind::Motherboard
-                    | UiDeviceKind::CaseController
-                    | UiDeviceKind::Memory,
-                ) => self.sys_effect.needs_speed(),
-                _ => false,
-            };
+            && (self.toast_until.is_some()
+                || (self.show_rgb_sync && self.sync_effect.needs_speed())
+                || (!self.show_settings
+                    && !self.show_rgb_sync
+                    && match self.selected.as_ref().map(|d| d.kind) {
+                        Some(UiDeviceKind::Mouse) => self.rgb_mode.needs_speed(),
+                        Some(UiDeviceKind::Keyboard) => self.kb_effect.needs_speed(),
+                        Some(
+                            UiDeviceKind::Motherboard
+                            | UiDeviceKind::CaseController
+                            | UiDeviceKind::Memory,
+                        ) => self.sys_effect.needs_speed(),
+                        _ => false,
+                    }));
 
         let mut subs = vec![
             iced::window::close_requests().map(Message::WindowCloseRequested),
             tray::subscription().map(|ev| match ev {
                 tray::TrayEvent::Show => Message::TrayShow,
                 tray::TrayEvent::Quit => Message::TrayQuit,
+            }),
+            monitor::subscription().map(|ev| match ev {
+                monitor::MonitorEvent::HardwareChanged => Message::HotPlugDetected,
+                monitor::MonitorEvent::LowBattery { device, percent } => {
+                    Message::LowBatteryAlert { device, percent }
+                }
             }),
         ];
 
@@ -554,7 +624,70 @@ impl App {
             }
             Message::OpenSettings => {
                 self.selected = None;
+                self.show_rgb_sync = false;
                 self.show_settings = true;
+            }
+            Message::OpenRgbSync => {
+                self.selected = None;
+                self.show_settings = false;
+                self.show_rgb_sync = true;
+            }
+            Message::SwitchProfile(name) => {
+                self.settings.active_profile = name.clone();
+                let _ = self.settings.save();
+                self.profiles = DeviceProfileStore::load_named(&name);
+                let applied = apply_saved_profile(&self.profiles, &self.devices);
+                self.set_ok(format!("Perfil '{name}' activado ({applied} equipo(s))"));
+            }
+            Message::ToggleProfilesModal(open) => {
+                self.show_profiles_modal = open;
+                if !open {
+                    self.new_profile_name.clear();
+                }
+            }
+            Message::NewProfileNameChanged(val) => {
+                self.new_profile_name = val;
+            }
+            Message::CreateProfile => {
+                let candidate = self.new_profile_name.clone();
+                match DeviceProfileStore::create_profile(&candidate, &self.profiles) {
+                    Ok(slug) => {
+                        self.new_profile_name.clear();
+                        self.settings.active_profile = slug.clone();
+                        let _ = self.settings.save();
+                        self.profiles = DeviceProfileStore::load_named(&slug);
+                        self.set_ok(format!("Perfil '{slug}' creado y activado"));
+                    }
+                    Err(e) => self.set_err(e),
+                }
+            }
+            Message::DeleteProfile(name) => {
+                match DeviceProfileStore::delete_profile(&name) {
+                    Ok(()) => {
+                        if self.settings.active_profile.eq_ignore_ascii_case(&name) {
+                            self.settings.active_profile = "Desktop".to_string();
+                            let _ = self.settings.save();
+                            self.profiles = DeviceProfileStore::load_named("Desktop");
+                        }
+                        self.set_ok(format!("Perfil '{name}' eliminado"));
+                    }
+                    Err(e) => self.set_err(e),
+                }
+            }
+            Message::HotPlugDetected => {
+                self.devices = scan_devices();
+                if self.settings.restore_profiles_on_start {
+                    let applied = apply_saved_profile(&self.profiles, &self.devices);
+                    if applied > 0 {
+                        self.set_ok(format!(
+                            "Dispositivo detectado · perfil '{}' aplicado",
+                            self.settings.active_profile
+                        ));
+                    }
+                }
+            }
+            Message::LowBatteryAlert { device, percent } => {
+                self.set_err(format!("Batería baja: {device} ({percent}%)"));
             }
             Message::SetLanguage(code) => {
                 self.i18n.set_language(&code);
@@ -646,7 +779,7 @@ impl App {
                 if enabled {
                     stop_device_animator(kind);
                 }
-                let _ = self.profiles.save_default();
+                self.save_active_profile();
                 self.set_ok(if enabled {
                     "Modo memoria interna activado (la app no sobrescribirá este equipo al iniciar)"
                 } else {
@@ -746,6 +879,7 @@ impl App {
             }
             Message::DismissError => {
                 self.status_is_error = false;
+                self.toast_until = None;
                 self.status_msg.clear();
             }
             Message::WindowCloseRequested(id) => {
@@ -774,12 +908,18 @@ impl App {
             }
             Message::AnimTick(now) => {
                 self.anim_t = now.saturating_duration_since(self.anim_start).as_secs_f32();
+                if let Some(until) = self.toast_until {
+                    if now >= until {
+                        self.toast_until = None;
+                    }
+                }
             }
             Message::SetHomeFilter(filter) => {
                 self.home_filter = filter;
             }
             Message::SelectDevice(idx) => {
                 self.show_settings = false;
+                self.show_rgb_sync = false;
                 if let Some(dev) = self.devices.get(idx).cloned() {
                     let kind = dev.kind;
                     let filter = dev.filter_hint.clone();
@@ -789,15 +929,22 @@ impl App {
                         UiDeviceKind::Keyboard => self.load_keyboard(),
                         UiDeviceKind::Motherboard => {
                             self.sys_zone = "all".to_string();
-                            self.set_ok("Controlador ASUS Aura listo");
                         }
                         UiDeviceKind::CaseController => {
                             self.sys_zone = "rgb1".to_string();
-                            self.set_ok("Controlador NZXT Smart Device V2 listo");
+                            self.case_tab = CaseTab::Lighting;
+                            self.case_fan_rpms = read_case_fan_rpms();
+                            if let Some(duty) = self
+                                .profiles
+                                .case_controller
+                                .as_ref()
+                                .and_then(|p| p.fan_duty_percent)
+                            {
+                                self.case_fan_duty = duty;
+                            }
                         }
                         UiDeviceKind::Memory => {
                             self.sys_zone = "all".to_string();
-                            self.set_ok("Memorias RAM Trident Z RGB listas");
                         }
                         UiDeviceKind::Headset | UiDeviceKind::Microphone => {
                             self.load_audio(filter.as_deref());
@@ -808,6 +955,7 @@ impl App {
             Message::GoHome => {
                 self.selected = None;
                 self.show_settings = false;
+                self.show_rgb_sync = false;
                 self.devices = scan_devices();
             }
 
@@ -823,7 +971,7 @@ impl App {
                 Ok(()) => {
                     self.profiles.mouse.get_or_insert_default().dpi_stages =
                         Some(self.dpi_stages.clone());
-                    let _ = self.profiles.save_default();
+                    self.save_active_profile();
                     self.set_ok(format!("DPI guardado en ratón y perfil: {:?}", self.dpi_stages));
                 }
                 Err(e) => self.set_err(format!("Error aplicando DPI: {e}")),
@@ -833,7 +981,7 @@ impl App {
                 match apply_mouse_rate_for(self.selected.as_ref(), hz) {
                     Ok(()) => {
                         self.profiles.mouse.get_or_insert_default().polling_rate_hz = Some(hz);
-                        let _ = self.profiles.save_default();
+                        self.save_active_profile();
                         self.set_ok(format!("Polling rate actualizado a {hz} Hz"));
                     }
                     Err(e) => self.set_err(format!("Error cambiando polling rate: {e}")),
@@ -868,7 +1016,7 @@ impl App {
                         b: self.rgb_b,
                         speed: self.rgb_speed,
                     });
-                    let _ = self.profiles.save_default();
+                    self.save_active_profile();
                     self.set_ok(format!(
                         "Efecto '{}' guardado (zona {})",
                         self.rgb_mode.label(),
@@ -891,7 +1039,7 @@ impl App {
                         if let Some(key) = filter {
                             self.profiles.audio.entry(key).or_default().volume_percent =
                                 Some(self.volume);
-                            let _ = self.profiles.save_default();
+                            self.save_active_profile();
                         }
                         self.set_ok(format!("Volumen ajustado a {}%", self.volume));
                     }
@@ -906,7 +1054,7 @@ impl App {
                         if let Some(key) = filter {
                             self.profiles.audio.entry(key).or_default().mic_gain_percent =
                                 Some(self.mic_gain);
-                            let _ = self.profiles.save_default();
+                            self.save_active_profile();
                         }
                         self.set_ok(format!("Ganancia de mic ajustada a {}%", self.mic_gain));
                     }
@@ -921,7 +1069,7 @@ impl App {
                         if let Some(key) = filter {
                             self.profiles.audio.entry(key).or_default().playback_muted =
                                 Some(self.playback_muted);
-                            let _ = self.profiles.save_default();
+                            self.save_active_profile();
                         }
                         self.set_ok(if self.playback_muted {
                             "Audio silenciado"
@@ -940,7 +1088,7 @@ impl App {
                         if let Some(key) = filter {
                             self.profiles.audio.entry(key).or_default().mic_muted =
                                 Some(self.mic_muted);
-                            let _ = self.profiles.save_default();
+                            self.save_active_profile();
                         }
                         self.set_ok(if self.mic_muted {
                             "Micrófono silenciado"
@@ -959,7 +1107,7 @@ impl App {
                         if let Some(key) = filter {
                             self.profiles.audio.entry(key).or_default().agc_enabled =
                                 Some(self.agc_enabled);
-                            let _ = self.profiles.save_default();
+                            self.save_active_profile();
                         }
                         self.set_ok(if self.agc_enabled {
                             "Auto Gain Control activado"
@@ -1003,7 +1151,7 @@ impl App {
                 Ok(()) => {
                     self.profiles.keyboard.get_or_insert_default().brightness_percent =
                         Some(self.kb_brightness);
-                    let _ = self.profiles.save_default();
+                    self.save_active_profile();
                     self.set_ok(format!("Brillo del teclado ajustado a {}%", self.kb_brightness));
                 }
                 Err(e) => self.set_err(format!("Error cambiando brillo: {e}")),
@@ -1013,7 +1161,7 @@ impl App {
                 match apply_keyboard_rate(hz) {
                     Ok(()) => {
                         self.profiles.keyboard.get_or_insert_default().polling_rate_hz = Some(hz);
-                        let _ = self.profiles.save_default();
+                        self.save_active_profile();
                         self.set_ok(format!("Polling rate AXON actualizado a {hz} Hz"));
                     }
                     Err(e) => self.set_err(format!("Error cambiando polling rate: {e}")),
@@ -1025,7 +1173,7 @@ impl App {
                     Ok(()) => {
                         self.profiles.keyboard.get_or_insert_default().software_mode =
                             Some(software);
-                        let _ = self.profiles.save_default();
+                        self.save_active_profile();
                         self.set_ok(if software {
                             "Teclado en modo Software (RGB directo)"
                         } else {
@@ -1065,7 +1213,7 @@ impl App {
                             b: self.kb_b,
                             speed: self.kb_speed,
                         });
-                        let _ = self.profiles.save_default();
+                        self.save_active_profile();
                         self.set_ok(format!(
                             "Efecto '{}' guardado y aplicado al teclado",
                             self.kb_effect.label()
@@ -1137,7 +1285,7 @@ impl App {
                             }
                             _ => {}
                         }
-                        let _ = self.profiles.save_default();
+                        self.save_active_profile();
                         self.set_ok(format!(
                             "Efecto '{}' guardado y aplicado ({})",
                             self.sys_effect.label(),
@@ -1147,6 +1295,58 @@ impl App {
                     Err(e) => self.set_err(format!("Error aplicando RGB: {e}")),
                 }
             }
+            Message::SetCaseTab(tab) => {
+                self.case_tab = tab;
+                if tab == CaseTab::Fans {
+                    self.case_fan_rpms = read_case_fan_rpms();
+                }
+            }
+            Message::CaseFanDutyChanged(duty) => self.case_fan_duty = duty,
+            Message::ApplyCaseFanDuty(duty) => {
+                self.case_fan_duty = duty;
+                match apply_case_fan_duty(duty) {
+                    Ok(()) => {
+                        self.profiles
+                            .case_controller
+                            .get_or_insert_default()
+                            .fan_duty_percent = Some(duty);
+                        self.save_active_profile();
+                        self.case_fan_rpms = read_case_fan_rpms();
+                        self.set_ok(format!("Ventiladores ajustados al {duty}%"));
+                    }
+                    Err(e) => self.set_err(format!("Error ajustando ventiladores: {e}")),
+                }
+            }
+            Message::RefreshCaseFans => {
+                self.case_fan_rpms = read_case_fan_rpms();
+                self.set_ok("RPM de ventiladores actualizadas");
+            }
+            Message::SyncEffectChanged(e) => self.sync_effect = e,
+            Message::SyncSpeedChanged(s) => self.sync_speed = s,
+            Message::SyncPresetSelected(r, g, b) => {
+                self.sync_r = r;
+                self.sync_g = g;
+                self.sync_b = b;
+            }
+            Message::SyncRedChanged(r) => self.sync_r = r,
+            Message::SyncGreenChanged(g) => self.sync_g = g,
+            Message::SyncBlueChanged(b) => self.sync_b = b,
+            Message::ApplySyncAllRgb => {
+                let synced = apply_sync_all_rgb(
+                    &self.devices,
+                    &mut self.profiles,
+                    self.sync_effect,
+                    self.sync_r,
+                    self.sync_g,
+                    self.sync_b,
+                    self.sync_speed,
+                );
+                self.save_active_profile();
+                self.set_ok(format!(
+                    "RGB '{}' sincronizado en {synced} dispositivo(s)",
+                    self.sync_effect.label()
+                ));
+            }
         }
         iced::Task::none()
     }
@@ -1155,6 +1355,8 @@ impl App {
         let topbar = self.view_topbar();
         let body: Element<'_, Message> = if self.show_settings {
             self.view_settings()
+        } else if self.show_rgb_sync {
+            self.view_rgb_sync()
         } else {
             match &self.selected {
                 None => self.view_home(),
@@ -1178,20 +1380,61 @@ impl App {
             root_col = root_col.push(self.view_error_banner());
         }
 
-        container(root_col)
+        let base = container(root_col)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(theme::app_bg)
-            .into()
+            .style(theme::app_bg);
+
+        let mut layers = stack![base].width(Length::Fill).height(Length::Fill);
+
+        if self.show_profiles_modal {
+            layers = layers.push(self.view_profiles_modal());
+        }
+
+        if self.toast_until.is_some() && !self.status_is_error && !self.status_msg.is_empty() {
+            let toast = container(
+                row![
+                    icons::render(icons::Icon::Check, 14.0, theme::ACCENT_GREEN),
+                    text(&self.status_msg).size(12).color(theme::TEXT_PRIMARY),
+                    button(icons::render(icons::Icon::Close, 11.0, theme::TEXT_MUTED))
+                        .padding([4, 6])
+                        .style(theme::secondary_btn)
+                        .on_press(Message::DismissError),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            )
+            .padding([9, 16])
+            .style(theme::toast_ok_style);
+
+            let overlay = container(toast)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .padding(20);
+
+            layers = layers.push(overlay);
+        }
+
+        layers.into()
     }
 
     fn view_topbar(&self) -> Element<'_, Message> {
-        let left: Element<'_, Message> = if self.selected.is_some() || self.show_settings {
-            button(text(self.i18n.t("back_home")).size(13))
-                .padding([8, 14])
-                .style(theme::secondary_btn)
-                .on_press(Message::GoHome)
-                .into()
+        let left: Element<'_, Message> =
+            if self.selected.is_some() || self.show_settings || self.show_rgb_sync {
+            button(
+                row![
+                    icons::render(icons::Icon::ArrowLeft, 14.0, theme::TEXT_PRIMARY),
+                    text(self.i18n.t("back_home")).size(13),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .padding([8, 14])
+            .style(theme::secondary_btn)
+            .on_press(Message::GoHome)
+            .into()
         } else {
             row![
                 image(self.images.app_icon.clone())
@@ -1231,15 +1474,25 @@ impl App {
             );
         }
 
+        let profile_options = DeviceProfileStore::list_profiles();
+        let active_profile = Some(self.settings.active_profile.clone());
+
         right = right
             .push(
-                container(
-                    text(self.i18n.t("profile_desktop"))
-                        .size(12)
-                        .color(theme::TEXT_MUTED),
-                )
-                .padding([6, 12])
-                .style(theme::card_style),
+                row![
+                    pick_list(profile_options, active_profile, Message::SwitchProfile)
+                        .width(Length::Fixed(134.0))
+                        .padding([6, 12])
+                        .text_size(12)
+                        .style(theme::hub_pick_list)
+                        .menu_style(theme::hub_pick_list_menu),
+                    button(icons::render(icons::Icon::Plus, 14.0, theme::ACCENT_CYAN))
+                        .padding([7, 9])
+                        .style(theme::secondary_btn)
+                        .on_press(Message::ToggleProfilesModal(true)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
             )
             .push(
                 button(
@@ -1288,17 +1541,15 @@ impl App {
 
     fn view_device_card<'a>(&'a self, idx: usize, dev: &'a DetectedDevice) -> Element<'a, Message> {
         let badge_right: Element<'a, Message> = match dev.battery_percent {
-            Some(pct) => container(
-                text(format!(
-                    "{}%{}",
-                    pct,
-                    if dev.charging { " ⚡" } else { "" }
-                ))
-                .size(12)
-                .color(theme::ACCENT_CYAN),
-            )
-            .padding([4, 10])
-            .style(theme::pill_style)
+            Some(pct) => {
+                let mut r = row![text(format!("{pct}%")).size(12).color(theme::ACCENT_CYAN)]
+                    .spacing(4)
+                    .align_y(Alignment::Center);
+                if dev.charging {
+                    r = r.push(icons::render(icons::Icon::Zap, 12.0, theme::ACCENT_CYAN));
+                }
+                container(r).padding([4, 10]).style(theme::pill_style)
+            }
             .into(),
             None => text(dev.connection.as_str())
                 .size(12)
@@ -1414,6 +1665,20 @@ impl App {
                 ),
                 filter_btn(self.i18n.t("cat_audio").to_string(), HomeFilter::Audio),
                 filter_btn(self.i18n.t("cat_system").to_string(), HomeFilter::System),
+                button(
+                    row![
+                        icons::render(icons::Icon::Sparkles, 16.0, theme::ACCENT_CYAN),
+                        text(self.i18n.t("rgb_sync_nav"))
+                            .size(13)
+                            .color(theme::TEXT_PRIMARY),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([11, 14])
+                .style(theme::secondary_btn)
+                .on_press(Message::OpenRgbSync),
                 vertical_space(),
                 container(
                     column![
@@ -1667,12 +1932,14 @@ impl App {
             .size(12)
             .color(theme::TEXT_MUTED)
             .into(),
-            Some(UpdateStatus::UpToDate { current }) => text(format!(
-                "✓ v{current} — {}",
-                self.i18n.t("update_up_to_date")
-            ))
-            .size(12)
-            .color(theme::ACCENT_GREEN)
+            Some(UpdateStatus::UpToDate { current }) => row![
+                icons::render(icons::Icon::Check, 14.0, theme::ACCENT_GREEN),
+                text(format!("v{current} — {}", self.i18n.t("update_up_to_date")))
+                    .size(12)
+                    .color(theme::ACCENT_GREEN),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center)
             .into(),
             Some(UpdateStatus::UpdateAvailable {
                 current, latest, ..
@@ -1682,7 +1949,8 @@ impl App {
                     .color(theme::ACCENT_CYAN)
                     .into(),
                 UpdateInstallState::Installed => row![
-                    text(format!("✓ {}", self.i18n.t("update_installed")))
+                    icons::render(icons::Icon::Check, 15.0, theme::ACCENT_GREEN),
+                    text(self.i18n.t("update_installed"))
                         .size(13)
                         .color(theme::ACCENT_GREEN)
                         .width(Length::Fill),
@@ -1880,9 +2148,14 @@ impl App {
                     .size(12)
                     .color(theme::TEXT_MUTED),
                 button(
-                    text(self.i18n.t("settings_about_devices_link"))
-                        .size(12)
-                        .wrapping(text::Wrapping::None),
+                    row![
+                        text(self.i18n.t("settings_about_devices_link"))
+                            .size(12)
+                            .wrapping(text::Wrapping::None),
+                        icons::render(icons::Icon::ExternalLink, 13.0, theme::TEXT_PRIMARY),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
                 )
                 .padding([8, 14])
                 .style(theme::secondary_btn)
@@ -3068,34 +3341,51 @@ impl App {
             _ => false,
         };
 
-        let left_rail = container(
-            column![
-                text(match dev.kind {
-                    UiDeviceKind::CaseController => "GABINETE NZXT",
-                    UiDeviceKind::Memory => "MEMORIAS RAM",
-                    _ => "MOTHERBOARD ASUS",
-                })
-                .size(11)
-                .color(theme::TEXT_MUTED),
-                button(text("Iluminación RGB").size(13))
+        let mut rail_col = column![
+            text(match dev.kind {
+                UiDeviceKind::CaseController => "GABINETE NZXT",
+                UiDeviceKind::Memory => "MEMORIAS RAM",
+                _ => "MOTHERBOARD ASUS",
+            })
+            .size(11)
+            .color(theme::TEXT_MUTED),
+            button(text("Iluminación RGB").size(13))
+                .width(Length::Fill)
+                .padding([11, 14])
+                .style(theme::nav_btn(
+                    dev.kind != UiDeviceKind::CaseController || self.case_tab == CaseTab::Lighting
+                ))
+                .on_press(Message::SetCaseTab(CaseTab::Lighting)),
+        ]
+        .spacing(10)
+        .padding(16);
+
+        if dev.kind == UiDeviceKind::CaseController {
+            rail_col = rail_col.push(
+                button(text("Ventiladores").size(13))
                     .width(Length::Fill)
                     .padding([11, 14])
-                    .style(theme::nav_btn(true)),
-                vertical_space(),
-                onboard_memory_card(dev.kind, sys_onboard),
-                container(
-                    column![
-                        text("CONEXIÓN").size(11).color(theme::TEXT_MUTED),
-                        text(&dev.connection).size(12).color(theme::ACCENT_CYAN),
-                    ]
-                    .spacing(6),
-                )
-                .width(Length::Fill)
-                .padding(14)
-                .style(theme::card_style),
-            ]
-            .spacing(10)
-            .padding(16),
+                    .style(theme::nav_btn(self.case_tab == CaseTab::Fans))
+                    .on_press(Message::SetCaseTab(CaseTab::Fans)),
+            );
+        }
+
+        let left_rail = container(
+            rail_col
+                .push(vertical_space())
+                .push(onboard_memory_card(dev.kind, sys_onboard))
+                .push(
+                    container(
+                        column![
+                            text("CONEXIÓN").size(11).color(theme::TEXT_MUTED),
+                            text(&dev.connection).size(12).color(theme::ACCENT_CYAN),
+                        ]
+                        .spacing(6),
+                    )
+                    .width(Length::Fill)
+                    .padding(14)
+                    .style(theme::card_style),
+                ),
         )
         .width(Length::Fixed(220.0))
         .height(Length::Fill)
@@ -3324,7 +3614,149 @@ impl App {
                 .style(theme::card_style),
         );
 
-        let right_panel = container(scrollable(panel_col))
+        let right_content: Element<'_, Message> = if dev.kind == UiDeviceKind::CaseController
+            && self.case_tab == CaseTab::Fans
+        {
+            let mut rpm_col = column![
+                row![
+                    text("LECTURA DE VENTILADORES (RPM)")
+                        .size(11)
+                        .color(theme::TEXT_MUTED),
+                    horizontal_space(),
+                    button(icons::render(icons::Icon::Refresh, 12.0, theme::TEXT_PRIMARY))
+                        .padding([4, 7])
+                        .style(theme::secondary_btn)
+                        .on_press(Message::RefreshCaseFans),
+                ]
+                .align_y(Alignment::Center),
+            ]
+            .spacing(8);
+
+            for (i, rpm) in self.case_fan_rpms.iter().enumerate() {
+                rpm_col = rpm_col.push(
+                    row![
+                        text(format!("Ventilador {}", i + 1))
+                            .size(12)
+                            .color(theme::TEXT_PRIMARY),
+                        horizontal_space(),
+                        text(if *rpm > 0 {
+                            format!("{rpm} RPM")
+                        } else {
+                            "—".to_string()
+                        })
+                        .size(12)
+                        .color(theme::ACCENT_CYAN),
+                    ]
+                    .align_y(Alignment::Center),
+                );
+            }
+
+            let preset_btn = |label: &'static str, duty: u8| {
+                button(
+                    text(label)
+                        .size(11)
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([8, 6])
+                .style(theme::nav_btn(self.case_fan_duty == duty))
+                .on_press(Message::ApplyCaseFanDuty(duty))
+            };
+
+            scrollable(
+                column![
+                    text("Control de Ventiladores")
+                        .size(16)
+                        .color(theme::TEXT_PRIMARY),
+                    text("Control PWM de 3 canales (NZXT Smart Device V2).")
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
+                    container(rpm_col)
+                        .width(Length::Fill)
+                        .padding(14)
+                        .style(theme::card_style),
+                    container(
+                        column![
+                            text("PRESETS RÁPIDOS").size(11).color(theme::TEXT_MUTED),
+                            row![
+                                preset_btn("Silencioso (35%)", 35),
+                                preset_btn("Balanceado (60%)", 60),
+                            ]
+                            .spacing(8),
+                            row![
+                                preset_btn("Rendimiento (85%)", 85),
+                                preset_btn("Máximo (100%)", 100),
+                            ]
+                            .spacing(8),
+                        ]
+                        .spacing(8),
+                    )
+                    .width(Length::Fill)
+                    .padding(14)
+                    .style(theme::card_style),
+                    container(
+                        column![
+                            row![
+                                text("Velocidad manual").size(12).color(theme::TEXT_PRIMARY),
+                                horizontal_space(),
+                                text(format!("{}%", self.case_fan_duty))
+                                    .size(13)
+                                    .color(theme::ACCENT_CYAN),
+                            ],
+                            slider(20..=100, self.case_fan_duty, Message::CaseFanDutyChanged)
+                                .style(theme::hub_slider),
+                            button(
+                                text("Aplicar velocidad")
+                                    .size(13)
+                                    .width(Length::Fill)
+                                    .align_x(Alignment::Center),
+                            )
+                            .width(Length::Fill)
+                            .padding(11)
+                            .style(theme::primary_btn)
+                            .on_press(Message::ApplyCaseFanDuty(self.case_fan_duty)),
+                        ]
+                        .spacing(10),
+                    )
+                    .width(Length::Fill)
+                    .padding(14)
+                    .style(theme::card_style),
+                ]
+                .spacing(12)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: 12.0,
+                    bottom: 8.0,
+                    left: 0.0,
+                }),
+            )
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(5)
+                    .margin(2)
+                    .scroller_width(5),
+            ))
+            .style(theme::hub_scrollable)
+            .into()
+        } else {
+            scrollable(panel_col.padding(iced::Padding {
+                top: 0.0,
+                right: 12.0,
+                bottom: 8.0,
+                left: 0.0,
+            }))
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(5)
+                    .margin(2)
+                    .scroller_width(5),
+            ))
+            .style(theme::hub_scrollable)
+            .into()
+        };
+
+        let right_panel = container(right_content)
             .width(Length::Fixed(390.0))
             .height(Length::Fill)
             .padding(22)
@@ -3333,6 +3765,355 @@ impl App {
         row![left_rail, stage, right_panel]
             .width(Length::Fill)
             .height(Length::Fill)
+            .into()
+    }
+
+    fn view_rgb_sync(&self) -> Element<'_, Message> {
+        let rgb_device_count = self
+            .devices
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.kind,
+                    UiDeviceKind::Mouse
+                        | UiDeviceKind::Keyboard
+                        | UiDeviceKind::Motherboard
+                        | UiDeviceKind::CaseController
+                        | UiDeviceKind::Memory
+                )
+            })
+            .count();
+
+        let stage = container(
+            column![
+                column![
+                    container(
+                        text(format!("RGB Sync · {rgb_device_count} equipo(s)"))
+                            .size(11)
+                            .color(theme::ACCENT_CYAN)
+                    )
+                    .padding([4, 10])
+                    .style(theme::pill_style),
+                    text("Sincronización RGB Global")
+                        .size(20)
+                        .color(theme::TEXT_PRIMARY),
+                    text("Aplica el mismo color o efecto a todos tus periféricos y componentes compatibles a la vez.")
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
+                ]
+                .spacing(6)
+                .width(Length::Fill),
+                stack![
+                    glow::AmbientGlow::from_effect(
+                        self.sync_effect,
+                        self.sync_r,
+                        self.sync_g,
+                        self.sync_b,
+                        self.sync_speed,
+                        self.anim_t,
+                    )
+                    .view(),
+                    container(
+                        column![
+                            icons::render(icons::Icon::Sparkles, 64.0, theme::ACCENT_CYAN),
+                            text(self.sync_effect.label())
+                                .size(18)
+                                .color(theme::TEXT_PRIMARY),
+                            text(format!(
+                                "#{:02X}{:02X}{:02X} · Velocidad {}/5",
+                                self.sync_r, self.sync_g, self.sync_b, self.sync_speed
+                            ))
+                            .size(12)
+                            .color(theme::TEXT_MUTED),
+                        ]
+                        .spacing(10)
+                        .align_x(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+                ]
+                .width(Length::Fill)
+                .height(Length::Fill),
+            ]
+            .padding(24)
+            .spacing(12),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        let sync_btn = |kind: RgbEffectKind| {
+            button(
+                text(kind.label())
+                    .size(12)
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([9, 6])
+            .style(theme::nav_btn(self.sync_effect == kind))
+            .on_press(Message::SyncEffectChanged(kind))
+        };
+
+        let mut swatches = row![].spacing(8);
+        for &(r, g, b) in COLOR_PRESETS {
+            let selected = self.sync_r == r && self.sync_g == g && self.sync_b == b;
+            swatches = swatches.push(
+                button(text(" "))
+                    .width(Length::Fixed(26.0))
+                    .height(Length::Fixed(26.0))
+                    .style(theme::swatch_btn(Color::from_rgb8(r, g, b), selected))
+                    .on_press(Message::SyncPresetSelected(r, g, b)),
+            );
+        }
+
+        let mut controls = column![
+            text("EFECTO GLOBAL").size(11).color(theme::TEXT_MUTED),
+            row![
+                sync_btn(RgbEffectKind::Static),
+                sync_btn(RgbEffectKind::Breathing),
+            ]
+            .spacing(8),
+            row![
+                sync_btn(RgbEffectKind::ColorCycle),
+                sync_btn(RgbEffectKind::RainbowWave),
+            ]
+            .spacing(8),
+            row![
+                sync_btn(RgbEffectKind::DualPulse),
+                sync_btn(RgbEffectKind::Off),
+            ]
+            .spacing(8),
+        ]
+        .spacing(10);
+
+        if self.sync_effect.needs_color() {
+            controls = controls
+                .push(swatches)
+                .push(
+                    row![
+                        text("R").size(12).color(Color::from_rgb(0.95, 0.4, 0.4)).width(16),
+                        slider(0..=255, self.sync_r, Message::SyncRedChanged)
+                            .style(theme::hub_slider),
+                        text(format!("{}", self.sync_r))
+                            .size(11)
+                            .color(theme::TEXT_MUTED)
+                            .width(28),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .push(
+                    row![
+                        text("G").size(12).color(Color::from_rgb(0.35, 0.9, 0.55)).width(16),
+                        slider(0..=255, self.sync_g, Message::SyncGreenChanged)
+                            .style(theme::hub_slider),
+                        text(format!("{}", self.sync_g))
+                            .size(11)
+                            .color(theme::TEXT_MUTED)
+                            .width(28),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .push(
+                    row![
+                        text("B").size(12).color(Color::from_rgb(0.35, 0.7, 0.98)).width(16),
+                        slider(0..=255, self.sync_b, Message::SyncBlueChanged)
+                            .style(theme::hub_slider),
+                        text(format!("{}", self.sync_b))
+                            .size(11)
+                            .color(theme::TEXT_MUTED)
+                            .width(28),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+        }
+
+        if self.sync_effect.needs_speed() {
+            controls = controls.push(
+                column![
+                    row![
+                        text("Velocidad").size(12).color(theme::TEXT_MUTED),
+                        horizontal_space(),
+                        text(format!("{}/5", self.sync_speed))
+                            .size(12)
+                            .color(theme::ACCENT_CYAN),
+                    ],
+                    slider(1..=5, self.sync_speed, Message::SyncSpeedChanged)
+                        .style(theme::hub_slider),
+                ]
+                .spacing(6),
+            );
+        }
+
+        controls = controls.push(
+            button(
+                text("Sincronizar todos los equipos")
+                    .size(13)
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding(12)
+            .style(theme::primary_btn)
+            .on_press(Message::ApplySyncAllRgb),
+        );
+
+        let right_panel = container(
+            scrollable(
+                container(controls)
+                    .padding(16)
+                    .style(theme::card_style),
+            )
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(5)
+                    .margin(2)
+                    .scroller_width(5),
+            ))
+            .style(theme::hub_scrollable),
+        )
+        .width(Length::Fixed(390.0))
+        .height(Length::Fill)
+        .padding(22)
+        .style(theme::panel_style);
+
+        row![stage, right_panel]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+
+    fn view_profiles_modal(&self) -> Element<'_, Message> {
+        let all_profiles = DeviceProfileStore::list_profiles();
+        let count = all_profiles.len();
+        let at_limit = count >= DeviceProfileStore::MAX_PROFILES;
+
+        let mut list_col = column![].spacing(8);
+        for pname in all_profiles {
+            let is_active = self.settings.active_profile.eq_ignore_ascii_case(&pname);
+            let is_builtin = DeviceProfileStore::is_builtin_profile(&pname);
+            let switch_name = pname.clone();
+
+            let mut item_row = row![
+                text(pname.clone())
+                    .size(13)
+                    .color(if is_active {
+                        theme::ACCENT_CYAN
+                    } else {
+                        theme::TEXT_PRIMARY
+                    })
+                    .width(Length::Fill),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+
+            if is_active {
+                item_row = item_row.push(
+                    container(text("Activo").size(11).color(theme::ACCENT_CYAN))
+                        .padding([4, 10])
+                        .style(theme::pill_style),
+                );
+            } else {
+                item_row = item_row.push(
+                    button(text("Activar").size(11).wrapping(text::Wrapping::None))
+                        .padding([5, 12])
+                        .style(theme::secondary_btn)
+                        .on_press(Message::SwitchProfile(switch_name)),
+                );
+            }
+
+            if !is_builtin {
+                item_row = item_row.push(
+                    button(icons::render(icons::Icon::Close, 12.0, theme::ACCENT_RED))
+                        .padding([5, 8])
+                        .style(theme::danger_toggle_btn(false))
+                        .on_press(Message::DeleteProfile(pname)),
+                );
+            }
+
+            list_col = list_col.push(
+                container(item_row)
+                    .width(Length::Fill)
+                    .padding([10, 14])
+                    .style(theme::card_style),
+            );
+        }
+
+        let create_section: Element<'_, Message> = if at_limit {
+            text(self.i18n.t("settings_profile_limit"))
+                .size(12)
+                .color(theme::TEXT_MUTED)
+                .into()
+        } else {
+            row![
+                text_input(
+                    self.i18n.t("settings_profile_placeholder"),
+                    &self.new_profile_name,
+                )
+                .on_input(Message::NewProfileNameChanged)
+                .on_submit(Message::CreateProfile)
+                .padding([9, 12])
+                .size(12)
+                .style(theme::hub_text_input)
+                .width(Length::Fill),
+                button(
+                    text(self.i18n.t("settings_profile_create"))
+                        .size(12)
+                        .wrapping(text::Wrapping::None),
+                )
+                .padding([9, 16])
+                .style(theme::primary_btn)
+                .on_press(Message::CreateProfile),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        };
+
+        let modal = container(
+            column![
+                row![
+                    column![
+                        text(format!(
+                            "{} ({}/{})",
+                            self.i18n.t("settings_profiles_title"),
+                            count,
+                            DeviceProfileStore::MAX_PROFILES
+                        ))
+                        .size(16)
+                        .color(theme::TEXT_PRIMARY),
+                        text(self.i18n.t("settings_profiles_desc"))
+                            .size(12)
+                            .color(theme::TEXT_MUTED),
+                    ]
+                    .spacing(3)
+                    .width(Length::Fill),
+                    button(icons::render(icons::Icon::Close, 14.0, theme::TEXT_PRIMARY))
+                        .padding([6, 8])
+                        .style(theme::secondary_btn)
+                        .on_press(Message::ToggleProfilesModal(false)),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+                list_col,
+                create_section,
+            ]
+            .spacing(16),
+        )
+        .width(Length::Fixed(480.0))
+        .padding(22)
+        .style(theme::modal_card_style);
+
+        container(modal)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(theme::modal_backdrop_style)
             .into()
     }
 
@@ -3351,8 +4132,8 @@ impl App {
             .padding([5, 12])
             .style(theme::danger_toggle_btn(true))
             .on_press(Message::SendReport),
-            button(text("✕").size(11))
-                .padding([5, 9])
+            button(icons::render(icons::Icon::Close, 12.0, theme::TEXT_PRIMARY))
+                .padding([5, 8])
                 .style(theme::secondary_btn)
                 .on_press(Message::DismissError),
         ]

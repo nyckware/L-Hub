@@ -18,6 +18,8 @@ pub struct AppSettings {
     pub show_experimental: bool,
     #[serde(default = "default_true")]
     pub restore_profiles_on_start: bool,
+    #[serde(default = "default_profile")]
+    pub active_profile: String,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
     #[serde(default = "default_repo")]
@@ -30,6 +32,10 @@ fn default_lang() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_profile() -> String {
+    "Desktop".to_string()
 }
 
 fn default_repo() -> String {
@@ -45,6 +51,7 @@ impl Default for AppSettings {
             minimize_to_tray: true,
             show_experimental: true,
             restore_profiles_on_start: true,
+            active_profile: default_profile(),
             auto_check_updates: true,
             update_repo: default_repo(),
         }

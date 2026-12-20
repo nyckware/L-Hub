@@ -834,13 +834,22 @@ pub fn apply_saved_profile(store: &DeviceProfileStore, devices: &[DetectedDevice
                     if lp.use_onboard_memory {
                         continue;
                     }
+                    let mut ok = false;
                     if let Some(rgb) = &lp.rgb {
                         let kind = RgbEffectKind::from_key(&rgb.mode);
                         if apply_case_effect(&rgb.zone, kind, rgb.r, rgb.g, rgb.b, rgb.speed)
                             .is_ok()
                         {
-                            applied += 1;
+                            ok = true;
                         }
+                    }
+                    if let Some(duty) = lp.fan_duty_percent {
+                        if apply_case_fan_duty(duty).is_ok() {
+                            ok = true;
+                        }
+                    }
+                    if ok {
+                        applied += 1;
                     }
                 }
             }
@@ -912,6 +921,124 @@ pub fn apply_saved_profile(store: &DeviceProfileStore, devices: &[DetectedDevice
     }
 
     applied
+}
+
+pub fn apply_case_fan_duty(duty_percent: u8) -> Result<(), String> {
+    let dev = NzxtSmartDevice::open_first().map_err(|e| e.to_string())?;
+    dev.set_fan_duty(0x07, duty_percent)
+        .map_err(|e| e.to_string())
+}
+
+pub fn read_case_fan_rpms() -> Vec<u16> {
+    NzxtSmartDevice::open_first()
+        .ok()
+        .and_then(|dev| dev.read_fan_rpms().ok())
+        .unwrap_or_else(|| vec![0, 0, 0])
+}
+
+/// Returns `(device_name, battery_percent)` for any wireless mouse currently at or below `threshold_pct` and not charging.
+pub fn check_low_battery_devices(threshold_pct: u8) -> Vec<(String, u8)> {
+    let mut alerts = Vec::new();
+    if let Ok(mouse) = AsusRogMouse::open_first() {
+        let info = mouse.inspect();
+        if let Some(batt) = info.battery {
+            if !batt.charging && batt.level_percent > 0 && batt.level_percent <= threshold_pct {
+                alerts.push((info.identity.name, batt.level_percent));
+            }
+        }
+    }
+    alerts
+}
+
+/// Applies the same RGB lighting effect across all connected RGB-capable devices
+/// (skipping any device set to On-Board Memory Mode).
+pub fn apply_sync_all_rgb(
+    devices: &[DetectedDevice],
+    store: &mut DeviceProfileStore,
+    effect: RgbEffectKind,
+    r: u8,
+    g: u8,
+    b: u8,
+    speed: u8,
+) -> usize {
+    let mut synced = 0usize;
+    let saved_rgb = |zone: &str| {
+        Some(peripherals_core::profiles::SavedRgb {
+            mode: effect.as_key().to_string(),
+            zone: zone.to_string(),
+            r,
+            g,
+            b,
+            speed,
+        })
+    };
+
+    for dev in devices {
+        match dev.kind {
+            UiDeviceKind::Mouse => {
+                let onboard = store
+                    .mouse
+                    .as_ref()
+                    .map(|p| p.use_onboard_memory)
+                    .unwrap_or(false);
+                if !onboard
+                    && apply_mouse_rgb_for(Some(dev), RgbZone::All, effect, r, g, b, speed).is_ok()
+                {
+                    store.mouse.get_or_insert_default().rgb = saved_rgb("all");
+                    synced += 1;
+                }
+            }
+            UiDeviceKind::Keyboard => {
+                let onboard = store
+                    .keyboard
+                    .as_ref()
+                    .map(|p| p.use_onboard_memory)
+                    .unwrap_or(false);
+                if !onboard && apply_keyboard_effect(effect, r, g, b, speed).is_ok() {
+                    let kp = store.keyboard.get_or_insert_default();
+                    kp.software_mode = Some(true);
+                    kp.rgb = saved_rgb("all");
+                    synced += 1;
+                }
+            }
+            UiDeviceKind::Motherboard => {
+                let onboard = store
+                    .motherboard
+                    .as_ref()
+                    .map(|p| p.use_onboard_memory)
+                    .unwrap_or(false);
+                if !onboard && apply_mobo_effect(effect, r, g, b, speed).is_ok() {
+                    store.motherboard.get_or_insert_default().rgb = saved_rgb("all");
+                    synced += 1;
+                }
+            }
+            UiDeviceKind::CaseController => {
+                let onboard = store
+                    .case_controller
+                    .as_ref()
+                    .map(|p| p.use_onboard_memory)
+                    .unwrap_or(false);
+                if !onboard && apply_case_effect("all", effect, r, g, b, speed).is_ok() {
+                    store.case_controller.get_or_insert_default().rgb = saved_rgb("all");
+                    synced += 1;
+                }
+            }
+            UiDeviceKind::Memory => {
+                let onboard = store
+                    .ram
+                    .as_ref()
+                    .map(|p| p.use_onboard_memory)
+                    .unwrap_or(false);
+                if !onboard && apply_ram_effect(effect, r, g, b, speed).is_ok() {
+                    store.ram.get_or_insert_default().rgb = saved_rgb("all");
+                    synced += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    synced
 }
 
 pub fn apply_headset_eq(dsp: AudioDspSettings) -> Result<String, String> {

@@ -4,6 +4,22 @@ All notable changes to **L-Hub** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-20
+
+### Added
+- **Floating Confirmation Toast:** Saving or applying settings (DPI, polling rate, RGB lighting, keyboard effects, headset EQ/DSP, profiles, and app preferences) now displays a sleek floating green confirmation toast (`✓ ...`) at the bottom-center of the window that auto-dismisses after 3 seconds without shifting the layout.
+- **Global RGB Sync All:** New **RGB Sync** panel in the sidebar to synchronize the same color or animated effect across all connected RGB devices (mouse, keyboard, motherboard, case, RAM) in one click while respecting On-Board Memory Mode.
+- **Multi-Profile Switcher & Custom Profiles (up to 5):** Switch between `Desktop`, `Gaming`, and `Night` or create/delete custom profiles (up to 5 total) directly from the top bar dropdown and the `+` profiles modal, immediately reapplying saved DPI, RGB, fan, and EQ settings.
+- **Automatic USB/Bluetooth Hot-Plug Detection:** Background monitor detects newly connected or disconnected HID/ALSA devices automatically, updates the UI, and reapplies the active profile without clicking Scan.
+- **Low-Battery Desktop Alerts:** Periodic wireless battery check sends a native Linux desktop notification (`notify-send`) when a wireless mouse drops to ≤ 15% and is not charging.
+- **NZXT Fan Control:** Added a **Fans** tab for NZXT Smart Device V2 controllers with live RPM readout, speed presets (`Silent`, `Balanced`, `Performance`, `Max`), and manual PWM duty control (`20–100%`).
+
+### Changed
+- **Minimum Window Size:** Locked the minimum window size to the default `1160×720` (`min_size`) so resizing smaller cannot clip or break the UI layout.
+
+### Fixed
+- **Missing Unicode Glyphs:** Replaced font-dependent Unicode symbols (`←`, `↗`, `✓`, `✕`, `⚡`) with crisp embedded vector SVG icons so they render identically on every Linux distribution.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
