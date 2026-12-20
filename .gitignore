@@ -1,0 +1,8 @@
+/target
+/L-Hub.desktop
+/PLAN_IMPLEMENTACION.md
+/AGENTS.md
+/build.sh
+/launch.sh
+*.log
+.DS_Store

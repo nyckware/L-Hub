@@ -1,0 +1,47 @@
+name = "NZXT Smart Device V2 / RGB Controller"
+brand = "Nzxt"
+kind = "CaseController"
+protocol = "nzxt_hue2"
+status = "verified"
+
+[[usb]]
+vid = 0x1e71
+pid = 0x200d
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x1e71
+pid = 0x2006
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x1e71
+pid = 0x2009
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x1e71
+pid = 0x2010
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x1e71
+pid = 0x2011
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x1e71
+pid = 0x2019
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x1e71
+pid = 0x201f
+connection = "Wired"
+usage_page = 0xff00

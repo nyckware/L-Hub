@@ -1,0 +1,35 @@
+# Reglas udev para permitir acceso sin root a periféricos soportados (hidraw + usb)
+# IMPORTANTE: El prefijo numérico DEBE ser menor a 73 (ej. 70-) para que
+# systemd-udev (73-seat-late.rules) aplique correctamente la ACL de TAG+="uaccess".
+#
+# Instalación:
+#   sudo rm -f /etc/udev/rules.d/99-peripherals.rules
+#   sudo cp rules/70-peripherals.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# ASUS (0b05) - Periféricos ROG (Gladius III Wireless, etc.)
+KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0b05", MODE="0660", TAG+="uaccess"
+
+# Logitech (046d) - G PRO, DAC USB, futuros dispositivos HID++
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", MODE="0660", TAG+="uaccess"
+
+# Blue Microphones (b58e) - Blue Yeti
+KERNEL=="hidraw*", ATTRS{idVendor}=="b58e", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="b58e", MODE="0660", TAG+="uaccess"
+
+# Corsair (1b1c) - Teclados y periféricos Bragi (K70 RGB TKL, etc.)
+KERNEL=="hidraw*", ATTRS{idVendor}=="1b1c", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1b1c", MODE="0660", TAG+="uaccess"
+
+# NZXT (1e71) - Controladores RGB / Smart Device de gabinete
+KERNEL=="hidraw*", ATTRS{idVendor}=="1e71", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1e71", MODE="0660", TAG+="uaccess"
+
+# SMBus / I2C - Memorias RAM RGB (G.Skill Trident Z / ENE DRAM)
+KERNEL=="i2c-[0-9]*", MODE="0660", TAG+="uaccess"
+
+# Razer (1532) - Soporte futuro
+KERNEL=="hidraw*", ATTRS{idVendor}=="1532", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1532", MODE="0660", TAG+="uaccess"

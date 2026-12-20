@@ -1,0 +1,23 @@
+name = "Corsair K70 RGB PRO / K65 MINI (Bragi)"
+brand = "Corsair"
+kind = "Keyboard"
+protocol = "corsair_bragi"
+status = "experimental"
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1b71
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1b93
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1b66
+connection = "Wired"
+usage_page = 0xff42

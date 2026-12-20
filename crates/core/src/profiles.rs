@@ -1,0 +1,160 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{LightingEffect, RgbColor};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedRgb {
+    pub mode: String, // "static" | "breathing" | "cycle" | "wave" | "pulse" | "off"
+    pub zone: String,
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub speed: u8,
+}
+
+impl SavedRgb {
+    pub fn to_lighting_effect(&self) -> LightingEffect {
+        let color = RgbColor {
+            r: self.r,
+            g: self.g,
+            b: self.b,
+        };
+        match self.mode.as_str() {
+            "off" => LightingEffect::Off,
+            "breathing" => LightingEffect::Breathing {
+                color,
+                speed: self.speed,
+            },
+            "cycle" => LightingEffect::ColorCycle { speed: self.speed },
+            "wave" => LightingEffect::RainbowWave { speed: self.speed },
+            "pulse" => LightingEffect::DualPulse {
+                color,
+                speed: self.speed,
+            },
+            _ => LightingEffect::Static(color),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MouseProfile {
+    #[serde(default)]
+    pub use_onboard_memory: bool,
+    pub dpi_stages: Option<Vec<u16>>,
+    pub polling_rate_hz: Option<u16>,
+    pub rgb: Option<SavedRgb>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct KeyboardProfile {
+    #[serde(default)]
+    pub use_onboard_memory: bool,
+    pub brightness_percent: Option<u8>,
+    pub polling_rate_hz: Option<u16>,
+    pub software_mode: Option<bool>,
+    pub rgb: Option<SavedRgb>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LightingProfile {
+    #[serde(default)]
+    pub use_onboard_memory: bool,
+    pub rgb: Option<SavedRgb>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AudioProfile {
+    pub volume_percent: Option<u8>,
+    pub playback_muted: Option<bool>,
+    pub mic_gain_percent: Option<u8>,
+    pub mic_muted: Option<bool>,
+    pub agc_enabled: Option<bool>,
+}
+
+/// Persistent per-device state stored in `~/.config/l-hub/profiles/default.toml`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DeviceProfileStore {
+    pub mouse: Option<MouseProfile>,
+    pub keyboard: Option<KeyboardProfile>,
+    pub motherboard: Option<LightingProfile>,
+    pub case_controller: Option<LightingProfile>,
+    pub ram: Option<LightingProfile>,
+    #[serde(default)]
+    pub audio: BTreeMap<String, AudioProfile>,
+}
+
+impl DeviceProfileStore {
+    pub fn profile_path(name: &str) -> Option<PathBuf> {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(
+            base.join("l-hub")
+                .join("profiles")
+                .join(format!("{name}.toml")),
+        )
+    }
+
+    pub fn load_default() -> Self {
+        let Some(path) = Self::profile_path("default") else {
+            return Self::default();
+        };
+        let Ok(text) = fs::read_to_string(path) else {
+            return Self::default();
+        };
+        toml::from_str(&text).unwrap_or_default()
+    }
+
+    pub fn save_default(&self) -> Result<(), String> {
+        let path = Self::profile_path("default").ok_or("could not determine ~/.config path")?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let body = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
+        fs::write(path, body).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_store_toml_roundtrip() {
+        let mut store = DeviceProfileStore::default();
+        store.mouse = Some(MouseProfile {
+            use_onboard_memory: true,
+            dpi_stages: Some(vec![400, 800, 1600, 3200]),
+            polling_rate_hz: Some(1000),
+            rgb: Some(SavedRgb {
+                mode: "static".into(),
+                zone: "all".into(),
+                r: 34,
+                g: 211,
+                b: 238,
+                speed: 3,
+            }),
+        });
+        store.audio.insert(
+            "PRO X".into(),
+            AudioProfile {
+                volume_percent: Some(75),
+                playback_muted: Some(false),
+                mic_gain_percent: Some(80),
+                mic_muted: Some(false),
+                agc_enabled: Some(false),
+            },
+        );
+
+        let serialized = toml::to_string_pretty(&store).unwrap();
+        let parsed: DeviceProfileStore = toml::from_str(&serialized).unwrap();
+        let mouse = parsed.mouse.unwrap();
+        assert!(mouse.use_onboard_memory);
+        assert_eq!(mouse.polling_rate_hz, Some(1000));
+        assert_eq!(parsed.audio["PRO X"].volume_percent, Some(75));
+    }
+}

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=L-Hub
+GenericName=Linux Gaming Peripherals Hub
+GenericName[es]=Gestor de Periféricos Gaming para Linux
+Comment=Configure ASUS, Logitech, Blue, Corsair, NZXT, Razer, and RGB RAM hardware on Linux
+Comment[es]=Configura periféricos ASUS, Logitech, Blue, Corsair, NZXT, Razer y RAM RGB en Linux
+Exec=/usr/bin/l-hub
+Icon=l-hub
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+Keywords=rgb;mouse;keyboard;headset;asus;logitech;corsair;nzxt;razer;gaming;
+StartupWMClass=l-hub

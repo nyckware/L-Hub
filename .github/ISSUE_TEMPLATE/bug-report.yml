@@ -1,0 +1,27 @@
+name: Report a bug
+description: Report an issue with a supported device or the L-Hub graphical interface.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the issue and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open l-hub\n2. Select device...\n3. Apply setting..."
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `l-hub-cli report`
+      description: Run `l-hub-cli report` and paste the anonymized diagnostic output here.
+      render: markdown
+    validations:
+      required: true

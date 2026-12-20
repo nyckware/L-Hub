@@ -1,0 +1,68 @@
+name = "Logitech G Gaming Mice (HID++ 2.0)"
+brand = "Logitech"
+kind = "Mouse"
+protocol = "logitech_hidpp"
+status = "experimental"
+
+# G Pro Wireless / Superlight / Superlight 2 (cable & Lightspeed)
+[[usb]]
+vid = 0x046d
+pid = 0xc088
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xc094
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xc09b
+connection = "Wired"
+usage_page = 0xff00
+
+# G502 HERO / Lightspeed / G502 X
+[[usb]]
+vid = 0x046d
+pid = 0xc08b
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xc08d
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xc099
+connection = "Wired"
+usage_page = 0xff00
+
+# G203 / G305 / G403 / G703 / G903 / Lightspeed Receiver
+[[usb]]
+vid = 0x046d
+pid = 0xc084
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xc092
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xc539
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xc547
+connection = "WirelessDongle"
+usage_page = 0xff00

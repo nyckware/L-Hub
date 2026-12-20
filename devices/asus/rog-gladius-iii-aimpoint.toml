@@ -1,0 +1,29 @@
+name = "ASUS ROG Gladius III / AimPoint"
+brand = "Asus"
+kind = "Mouse"
+protocol = "asus_rog_hid"
+status = "experimental"
+
+[[usb]]
+vid = 0x0b05
+pid = 0x1979
+connection = "Wired"
+usage_page = 0xff01
+
+[[usb]]
+vid = 0x0b05
+pid = 0x1a70
+connection = "Wired"
+usage_page = 0xff01
+
+[[usb]]
+vid = 0x0b05
+pid = 0x1a72
+connection = "WirelessDongle"
+usage_page = 0xff01
+
+[[usb]]
+vid = 0x0b05
+pid = 0x1a74
+connection = "Bluetooth"
+usage_page = 0xff01

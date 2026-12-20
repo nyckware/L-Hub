@@ -1,0 +1,70 @@
+[package]
+name = "l-hub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "100% native Rust hub for gaming peripherals and RGB hardware on Linux (ASUS ROG/Aura, Logitech G/Blue, Corsair, NZXT, Razer, Trident Z RAM)"
+authors = ["Nyckware"]
+
+[[bin]]
+name = "l-hub"
+path = "src/main.rs"
+
+[dependencies]
+peripherals-core = { path = "../core" }
+driver-asus = { path = "../drivers/asus" }
+driver-logitech = { path = "../drivers/logitech" }
+driver-corsair = { path = "../drivers/corsair" }
+driver-nzxt = { path = "../drivers/nzxt" }
+driver-ram = { path = "../drivers/ram" }
+driver-razer = { path = "../drivers/razer" }
+alsa.workspace = true
+hidapi.workspace = true
+iced = { version = "0.13", features = ["canvas", "image"] }
+
+[package.metadata.deb]
+name = "l-hub"
+maintainer = "Nyckware <nyckware@users.noreply.github.com>"
+copyright = "2026, Nyckware"
+section = "utils"
+priority = "optional"
+depends = "$auto, libhidapi-hidraw0, libudev1, libasound2t64 | libasound2"
+maintainer-scripts = "../../packaging/deb"
+assets = [
+    ["target/release/l-hub", "usr/bin/l-hub", "755"],
+    ["target/release/l-hub-cli", "usr/bin/l-hub-cli", "755"],
+    ["../../rules/70-peripherals.rules", "usr/lib/udev/rules.d/70-l-hub.rules", "644"],
+    ["../../packaging/l-hub.conf", "usr/lib/modules-load.d/l-hub.conf", "644"],
+    ["../../packaging/l-hub.desktop", "usr/share/applications/l-hub.desktop", "644"],
+    ["../../packaging/icon.png", "usr/share/icons/hicolor/256x256/apps/l-hub.png", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "l-hub"
+summary = "100% native Rust hub for gaming peripherals and RGB hardware on Linux"
+assets = [
+    { source = "target/release/l-hub", dest = "/usr/bin/l-hub", mode = "0755" },
+    { source = "target/release/l-hub-cli", dest = "/usr/bin/l-hub-cli", mode = "0755" },
+    { source = "rules/70-peripherals.rules", dest = "/usr/lib/udev/rules.d/70-l-hub.rules", mode = "0644" },
+    { source = "packaging/l-hub.conf", dest = "/usr/lib/modules-load.d/l-hub.conf", mode = "0644" },
+    { source = "packaging/l-hub.desktop", dest = "/usr/share/applications/l-hub.desktop", mode = "0644" },
+    { source = "packaging/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/l-hub.png", mode = "0644" },
+]
+post_install_script = """
+modprobe i2c-dev || true
+udevadm control --reload-rules || true
+udevadm trigger --subsystem-match=hidraw || true
+udevadm trigger --subsystem-match=i2c-dev || true
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
+update-desktop-database /usr/share/applications || true
+"""
+post_uninstall_script = """
+udevadm control --reload-rules || true
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
+update-desktop-database /usr/share/applications || true
+"""
+
+[package.metadata.generate-rpm.requires]
+hidapi = "*"
+systemd-libs = "*"
+alsa-lib = "*"

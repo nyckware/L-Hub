@@ -1,0 +1,25 @@
+name = "Logitech G Wireless Headsets (G733 / G535 / G435 / PRO X 2)"
+brand = "Logitech"
+kind = "Headset"
+protocol = "logitech_alsa_audio"
+status = "experimental"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0ab5
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0ac4
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0adf
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0af7
+connection = "WirelessDongle"

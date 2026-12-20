@@ -1,0 +1,17 @@
+name = "NZXT Hue 2 / Ambient Controller"
+brand = "Nzxt"
+kind = "CaseController"
+protocol = "nzxt_hue2"
+status = "experimental"
+
+[[usb]]
+vid = 0x1e71
+pid = 0x2001
+connection = "Wired"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x1e71
+pid = 0x2002
+connection = "Wired"
+usage_page = 0xff00

@@ -1,0 +1,35 @@
+name = "ASUS ROG Chakram / Core / X"
+brand = "Asus"
+kind = "Mouse"
+protocol = "asus_rog_hid"
+status = "experimental"
+
+[[usb]]
+vid = 0x0b05
+pid = 0x18e3
+connection = "Wired"
+usage_page = 0xff01
+
+[[usb]]
+vid = 0x0b05
+pid = 0x18e5
+connection = "WirelessDongle"
+usage_page = 0xff01
+
+[[usb]]
+vid = 0x0b05
+pid = 0x1958
+connection = "Wired"
+usage_page = 0xff01
+
+[[usb]]
+vid = 0x0b05
+pid = 0x1a18
+connection = "Wired"
+usage_page = 0xff01
+
+[[usb]]
+vid = 0x0b05
+pid = 0x1a1a
+connection = "WirelessDongle"
+usage_page = 0xff01

@@ -1,0 +1,20 @@
+name = "Logitech G PRO / PRO X (USB DAC)"
+brand = "Logitech"
+kind = "Headset"
+protocol = "logitech_alsa_audio"
+status = "verified"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0aaa
+connection = "Wired"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0aab
+connection = "Wired"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0a87
+connection = "Wired"
