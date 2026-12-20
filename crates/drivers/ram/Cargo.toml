@@ -1,0 +1,10 @@
+[package]
+name = "driver-ram"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+peripherals-core = { path = "../../core" }
+libc = "0.2"
+tracing.workspace = true

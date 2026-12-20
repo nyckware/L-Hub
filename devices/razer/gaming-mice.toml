@@ -1,0 +1,78 @@
+name = "Razer Gaming Mice (DeathAdder / Viper / Basilisk)"
+brand = "Razer"
+kind = "Mouse"
+protocol = "razer_hid"
+status = "experimental"
+
+# DeathAdder V2 / V2 Pro / V3 / V3 Pro
+[[usb]]
+vid = 0x1532
+pid = 0x0084
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x007c
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00b2
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00b6
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00b7
+connection = "WirelessDongle"
+
+# Viper Ultimate / V2 Pro / V3 Pro
+[[usb]]
+vid = 0x1532
+pid = 0x007a
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x007b
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00a5
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00a6
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00c0
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00c1
+connection = "WirelessDongle"
+
+# Basilisk V3 / V3 Pro
+[[usb]]
+vid = 0x1532
+pid = 0x0099
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00aa
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00ab
+connection = "WirelessDongle"

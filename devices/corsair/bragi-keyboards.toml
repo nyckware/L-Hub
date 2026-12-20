@@ -1,0 +1,53 @@
+name = "Corsair K100 / K65 / K60 / K55 (Bragi)"
+brand = "Corsair"
+kind = "Keyboard"
+protocol = "corsair_bragi"
+status = "experimental"
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1b7c
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1b7d
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1bc4
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1bc5
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1bfd
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1b80
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1ba1
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1ba4
+connection = "Wired"
+usage_page = 0xff42

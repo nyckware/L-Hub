@@ -1,0 +1,13 @@
+[package]
+name = "peripherals-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+peripherals-core = { path = "../core" }
+driver-asus = { path = "../drivers/asus" }
+driver-logitech = { path = "../drivers/logitech" }
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

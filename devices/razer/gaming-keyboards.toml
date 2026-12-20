@@ -1,0 +1,37 @@
+name = "Razer Gaming Keyboards (BlackWidow / Huntsman)"
+brand = "Razer"
+kind = "Keyboard"
+protocol = "razer_hid"
+status = "experimental"
+
+# BlackWidow V3 / V3 TKL / V4
+[[usb]]
+vid = 0x1532
+pid = 0x024e
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x024f
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0287
+connection = "Wired"
+
+# Huntsman Mini / V2 / V2 TKL
+[[usb]]
+vid = 0x1532
+pid = 0x0257
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x026b
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x026c
+connection = "Wired"

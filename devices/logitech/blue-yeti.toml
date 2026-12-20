@@ -1,0 +1,20 @@
+name = "Blue Yeti / Yeti Nano / Yeti X"
+brand = "Blue"
+kind = "Microphone"
+protocol = "logitech_alsa_audio"
+status = "verified"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0ab7
+connection = "Wired"
+
+[[usb]]
+vid = 0x046d
+pid = 0x0aaf
+connection = "Wired"
+
+[[usb]]
+vid = 0xb58e
+pid = 0x9e84
+connection = "Wired"

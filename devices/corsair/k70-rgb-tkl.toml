@@ -1,0 +1,17 @@
+name = "Corsair K70 RGB TKL Champion Series"
+brand = "Corsair"
+kind = "Keyboard"
+protocol = "corsair_bragi"
+status = "verified"
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1b73
+connection = "Wired"
+usage_page = 0xff42
+
+[[usb]]
+vid = 0x1b1c
+pid = 0x1bb9
+connection = "Wired"
+usage_page = 0xff42
