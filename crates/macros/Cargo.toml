@@ -1,0 +1,10 @@
+[package]
+name = "l-hub-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+peripherals-core = { path = "../core" }
+evdev = "0.12"
+tracing.workspace = true

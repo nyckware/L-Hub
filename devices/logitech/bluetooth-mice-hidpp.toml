@@ -1,0 +1,121 @@
+name = "Logitech MX / Ergo Office Mice (HID++ 2.0)"
+brand = "Logitech"
+kind = "Mouse"
+protocol = "logitech_hidpp"
+status = "community"
+supports_dpi = true
+supports_polling_rate = false
+supports_rgb = false
+has_side_buttons = true
+
+# Logitech MX Master 2S (Unifying & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x4069
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb019
+connection = "Bluetooth"
+
+# Logitech MX Master 3 / 3S (Unifying, Bolt & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x4082
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb023
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0xb034
+connection = "Bluetooth"
+
+# Logitech MX Anywhere 3 / 3S (Unifying, Bolt & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x4090
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb025
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0xb037
+connection = "Bluetooth"
+
+# Logitech MX Vertical (Unifying & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x407b
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb020
+connection = "Bluetooth"
+
+# Logitech Lift Vertical Ergonomic (Bolt & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0xb031
+connection = "Bluetooth"
+
+# Logitech ERGO M575 & MX Ergo Trackballs (Unifying & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x4096
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb027
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0x406f
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb01d
+connection = "Bluetooth"
+
+# Logitech Signature M650 / M750 (Bolt & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0xb02a
+connection = "Bluetooth"
+
+# Logitech M720 Triathlon (Unifying & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x405e
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb015
+connection = "Bluetooth"
+
+# Logitech M705 Marathon (Unifying)
+[[usb]]
+vid = 0x046d
+pid = 0x406d
+connection = "WirelessDongle"
+usage_page = 0xff00

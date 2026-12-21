@@ -1,0 +1,21 @@
+name = "Logitech M185 / M220 Wireless Mouse"
+brand = "Logitech"
+kind = "Mouse"
+protocol = "logitech_hidpp"
+status = "community"
+supports_dpi = false
+supports_polling_rate = false
+supports_rgb = false
+has_side_buttons = false
+
+[[usb]]
+vid = 0x046d
+pid = 0x4091
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0x4054
+connection = "WirelessDongle"
+usage_page = 0xff00

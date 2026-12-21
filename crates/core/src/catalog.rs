@@ -57,8 +57,20 @@ pub struct DeviceSpec {
     pub protocol: ProtocolFamily,
     #[serde(default = "default_status")]
     pub status: DeviceStatus,
+    #[serde(default = "default_true")]
+    pub supports_dpi: bool,
+    #[serde(default = "default_true")]
+    pub supports_polling_rate: bool,
+    #[serde(default = "default_true")]
+    pub supports_rgb: bool,
+    #[serde(default = "default_true")]
+    pub has_side_buttons: bool,
     #[serde(default)]
     pub usb: Vec<UsbMatch>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_status() -> DeviceStatus {

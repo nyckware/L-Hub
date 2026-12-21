@@ -1,10 +1,14 @@
-name = "Razer Gaming Keyboards (BlackWidow / Huntsman)"
+name = "Razer Gaming Keyboards (BlackWidow / Huntsman / Ornata / DeathStalker)"
 brand = "Razer"
 kind = "Keyboard"
 protocol = "razer_hid"
 status = "experimental"
+supports_dpi = false
+supports_polling_rate = true
+supports_rgb = true
+has_side_buttons = false
 
-# BlackWidow V3 / V3 TKL / V4
+# BlackWidow V3 / V3 TKL / V3 Mini HyperSpeed / V4 / V4 Pro / V4 75%
 [[usb]]
 vid = 0x1532
 pid = 0x024e
@@ -17,10 +21,30 @@ connection = "Wired"
 
 [[usb]]
 vid = 0x1532
+pid = 0x0258
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0271
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
 pid = 0x0287
 connection = "Wired"
 
-# Huntsman Mini / V2 / V2 TKL
+[[usb]]
+vid = 0x1532
+pid = 0x028d
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x02a5
+connection = "Wired"
+
+# Huntsman Mini / V2 / V2 TKL / V3 Pro / V3 Pro TKL / V3 Pro Mini
 [[usb]]
 vid = 0x1532
 pid = 0x0257
@@ -34,4 +58,61 @@ connection = "Wired"
 [[usb]]
 vid = 0x1532
 pid = 0x026c
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x02a6
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x02cf
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x02a7
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x02b0
+connection = "Wired"
+
+# Ornata V3
+[[usb]]
+vid = 0x1532
+pid = 0x028f
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x02a1
+connection = "Wired"
+
+# DeathStalker V2 / V2 Pro / V2 Pro TKL
+[[usb]]
+vid = 0x1532
+pid = 0x0295
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0290
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0292
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0296
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0298
 connection = "Wired"

@@ -15,6 +15,7 @@ cat_keyboards = "Keyboards"
 cat_audio = "Audio & Mic"
 cat_system = "System & RGB"
 rgb_sync_nav = "RGB Sync"
+macros_nav = "Macros"
 connected_label = "CONNECTED"
 devices_count = "device(s)"
 

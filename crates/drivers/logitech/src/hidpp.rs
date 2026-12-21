@@ -88,19 +88,55 @@ impl LogitechHidppDevice {
             if n == 0 {
                 return Err(DeviceError::Protocol("HID++ 2.0 read timeout".into()));
             }
-            // Ignorar eventos asíncronos que no correspondan a nuestra petición
-            if resp[1] == self.device_index && (resp[2] == feature_idx || resp[2] == 0xFF) {
-                if resp[2] == 0xFF {
-                    return Err(DeviceError::Protocol(format!(
-                        "error HID++ 2.0 código 0x{:02x}",
-                        resp[5]
-                    )));
-                }
+            // Ignore async events that do not match our request; 0x8F = HID++ 1.0 error (e.g. device offline)
+            if resp[2] == 0x8F {
+                return Err(DeviceError::Protocol(format!(
+                    "HID++ 1.0 error code 0x{:02x}",
+                    resp[5]
+                )));
+            }
+            if resp[2] == 0xFF && (resp[4] & 0x0F) == SW_ID {
+                return Err(DeviceError::Protocol(format!(
+                    "HID++ 2.0 error code 0x{:02x}",
+                    resp[5]
+                )));
+            }
+            // Match by feature_idx + SW_ID (hid-logitech-dj rewrites resp[1] from 0xFF to the real slot 1..6)
+            if resp[2] == feature_idx && (resp[3] & 0x0F) == SW_ID {
                 debug!("HID++ RX: {:02x?}", &resp[..n.min(12)]);
                 return Ok(resp);
             }
         }
         Err(DeviceError::Protocol("no se recibió respuesta HID++ 2.0".into()))
+    }
+
+    /// Checks whether the paired/connected HID++ 2.0 device is currently awake and reachable
+    /// via Root `getProtocolVersion` (`0x0000`, func `0x01`), trying both 20-byte long (`0x11`)
+    /// and 7-byte short (`0x10`) HID++ reports.
+    pub fn is_online(&self) -> bool {
+        if self.request(0x00, 0x01, &[0x00, 0x00, 0xAA]).is_ok() {
+            return true;
+        }
+        // Fallback: 7-byte HID++ short ping (Report ID 0x10) used by some Nano/Unifying devices
+        let short_pkt = [0x10, self.device_index, 0x00, (0x01 << 4) | SW_ID, 0x00, 0x00, 0xAA];
+        if self.device.write(&short_pkt).is_err() {
+            return false;
+        }
+        let mut resp = [0u8; LONG_REPORT_LEN];
+        for _ in 0..4 {
+            match self.device.read_timeout(&mut resp, TIMEOUT_MS) {
+                Ok(n) if n >= 7 => {
+                    if resp[2] == 0x8F || (resp[2] == 0xFF && (resp[4] & 0x0F) == SW_ID) {
+                        return false;
+                    }
+                    if resp[2] == 0x00 && (resp[3] & 0x0F) == SW_ID {
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// Resuelve el índice dinámico de una feature HID++ 2.0 usando Root Feature (`0x0000`).

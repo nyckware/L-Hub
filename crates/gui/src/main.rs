@@ -12,9 +12,11 @@ use iced::widget::{
     slider, stack, text, text_input, toggler, vertical_space,
 };
 use iced::{Alignment, Color, ContentFit, Element, Length, Size, Theme};
+use l_hub_macros::{MacroRuntime, detect_device_triggers};
 use peripherals_core::catalog::DeviceStatus;
 use peripherals_core::i18n::I18n;
-use peripherals_core::profiles::{DeviceProfileStore, LightingProfile, SavedRgb};
+use peripherals_core::macros::{MacroDefinition, MacroStep, MacroStore, MacroTrigger, RepeatMode};
+use peripherals_core::profiles::{DeviceProfileStore, SavedRgb};
 use peripherals_core::settings::{
     AppSettings, PackageKind, UpdateErrorKind, UpdateStatus, check_github_update,
     detect_system_package_kind, download_and_install_update,
@@ -56,8 +58,8 @@ fn main_window_settings() -> iced::window::Settings {
     let platform_specific = iced::window::settings::PlatformSpecific::default();
 
     iced::window::Settings {
-        size: Size::new(1160.0, 720.0),
-        min_size: Some(Size::new(1024.0, 680.0)),
+        size: Size::new(1280.0, 760.0),
+        min_size: Some(Size::new(1220.0, 720.0)),
         decorations: false,
         exit_on_close_request: false,
         icon: app_icon,
@@ -97,6 +99,104 @@ enum UpdateInstallState {
 enum MouseTab {
     Sensitivity,
     Lighting,
+    Buttons,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyboardTab {
+    PerformanceRgb,
+    Keys,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum QuickButtonAction {
+    Default,
+    Copy,
+    Paste,
+    PlayPause,
+    VolumeUp,
+    VolumeDown,
+    Mute,
+    Space,
+    Enter,
+    RunMacro { id: String, name: String },
+}
+
+impl QuickButtonAction {
+    fn to_steps(&self, custom_macros: &[MacroDefinition]) -> Vec<MacroStep> {
+        match self {
+            Self::Default => Vec::new(),
+            Self::Copy => vec![MacroStep::KeyCombo {
+                keys: vec!["KEY_LEFTCTRL".into(), "KEY_C".into()],
+            }],
+            Self::Paste => vec![MacroStep::KeyCombo {
+                keys: vec!["KEY_LEFTCTRL".into(), "KEY_V".into()],
+            }],
+            Self::PlayPause => vec![MacroStep::KeyTap {
+                key: "KEY_PLAYPAUSE".into(),
+            }],
+            Self::VolumeUp => vec![MacroStep::KeyTap {
+                key: "KEY_VOLUMEUP".into(),
+            }],
+            Self::VolumeDown => vec![MacroStep::KeyTap {
+                key: "KEY_VOLUMEDOWN".into(),
+            }],
+            Self::Mute => vec![MacroStep::KeyTap {
+                key: "KEY_MUTE".into(),
+            }],
+            Self::Space => vec![MacroStep::KeyTap {
+                key: "KEY_SPACE".into(),
+            }],
+            Self::Enter => vec![MacroStep::KeyTap {
+                key: "KEY_ENTER".into(),
+            }],
+            Self::RunMacro { id, .. } => custom_macros
+                .iter()
+                .find(|m| m.id == *id)
+                .map(|m| m.steps.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    fn all_options(custom_macros: &[MacroDefinition]) -> Vec<Self> {
+        let mut opts = vec![
+            Self::Default,
+            Self::Copy,
+            Self::Paste,
+            Self::PlayPause,
+            Self::VolumeUp,
+            Self::VolumeDown,
+            Self::Mute,
+            Self::Space,
+            Self::Enter,
+        ];
+        for m in custom_macros {
+            if !m.id.starts_with("btn_") {
+                opts.push(Self::RunMacro {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                });
+            }
+        }
+        opts
+    }
+}
+
+impl std::fmt::Display for QuickButtonAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Default => f.write_str("Predeterminado"),
+            Self::Copy => f.write_str("Copiar (Ctrl + C)"),
+            Self::Paste => f.write_str("Pegar (Ctrl + V)"),
+            Self::PlayPause => f.write_str("Play / Pausa"),
+            Self::VolumeUp => f.write_str("Subir volumen"),
+            Self::VolumeDown => f.write_str("Bajar volumen"),
+            Self::Mute => f.write_str("Silenciar audio"),
+            Self::Space => f.write_str("Espacio"),
+            Self::Enter => f.write_str("Enter"),
+            Self::RunMacro { name, .. } => write!(f, "Macro: {name}"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +255,7 @@ struct App {
     i18n: I18n,
     show_settings: bool,
     show_rgb_sync: bool,
+    show_macros: bool,
     show_profiles_modal: bool,
     update_status: Option<UpdateStatus>,
     update_install_state: UpdateInstallState,
@@ -193,6 +294,7 @@ struct App {
     spatial_mode: driver_logitech::eq::SpatialMode,
 
     // Keyboard (Corsair) state
+    kb_tab: KeyboardTab,
     kb_snapshot: Option<KeyboardSnapshot>,
     kb_brightness: u8,
     kb_polling_rate: u16,
@@ -220,6 +322,11 @@ struct App {
     sync_r: u8,
     sync_g: u8,
     sync_b: u8,
+
+    // Universal Macros state
+    macro_store: MacroStore,
+    selected_macro_idx: Option<usize>,
+    custom_macro_key: String,
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +334,7 @@ enum Message {
     ScanDevices,
     OpenSettings,
     OpenRgbSync,
+    OpenMacros,
     SwitchProfile(String),
     ToggleProfilesModal(bool),
     NewProfileNameChanged(String),
@@ -297,6 +405,7 @@ enum Message {
     CommitEq,
 
     // Keyboard (Corsair) actions
+    SetKbTab(KeyboardTab),
     RefreshKeyboard,
     KbBrightnessChanged(u8),
     CommitKbBrightness,
@@ -330,6 +439,20 @@ enum Message {
     SyncGreenChanged(u8),
     SyncBlueChanged(u8),
     ApplySyncAllRgb,
+    SelectMacro(usize),
+    CreateMacro,
+    DeleteMacro(usize),
+    ToggleMacroEnabled(usize),
+    MacroNameChanged(String),
+    MacroTriggerChanged(MacroTrigger),
+    MacroRepeatChanged(RepeatMode),
+    MacroAddStep(MacroStep),
+    MacroRemoveStep(usize),
+    CustomMacroKeyChanged(String),
+    MacroAddCustomKey,
+    SaveAndSyncMacros,
+    StopAllMacros,
+    AssignQuickButton(MacroTrigger, QuickButtonAction),
 }
 
 impl App {
@@ -344,6 +467,15 @@ impl App {
 
         let settings = AppSettings::load();
         let profiles = DeviceProfileStore::load_named(&settings.active_profile);
+        let macro_store = MacroStore::load();
+        if macro_store.macros.iter().any(|m| m.enabled && !m.steps.is_empty()) {
+            let _ = MacroRuntime::global().sync_macros(macro_store.macros.clone());
+        }
+        let selected_macro_idx = if macro_store.macros.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
         let i18n = I18n::load(&settings.language);
         let devices = scan_devices();
         let count = devices.len();
@@ -368,6 +500,7 @@ impl App {
             i18n,
             show_settings: false,
             show_rgb_sync: false,
+            show_macros: false,
             show_profiles_modal: false,
             update_status: None,
             update_install_state: UpdateInstallState::Idle,
@@ -403,6 +536,7 @@ impl App {
             bass_boost: 0,
             spatial_mode: driver_logitech::eq::SpatialMode::Off,
 
+            kb_tab: KeyboardTab::PerformanceRgb,
             kb_snapshot: None,
             kb_brightness: 100,
             kb_polling_rate: 1000,
@@ -428,6 +562,10 @@ impl App {
             sync_r: 34,
             sync_g: 211,
             sync_b: 238,
+
+            macro_store,
+            selected_macro_idx,
+            custom_macro_key: String::new(),
         };
         let update_task = if app.settings.auto_check_updates {
             let repo = app.settings.update_repo.clone();
@@ -630,12 +768,20 @@ impl App {
             Message::OpenSettings => {
                 self.selected = None;
                 self.show_rgb_sync = false;
+                self.show_macros = false;
                 self.show_settings = true;
             }
             Message::OpenRgbSync => {
                 self.selected = None;
                 self.show_settings = false;
+                self.show_macros = false;
                 self.show_rgb_sync = true;
+            }
+            Message::OpenMacros => {
+                self.selected = None;
+                self.show_settings = false;
+                self.show_rgb_sync = false;
+                self.show_macros = true;
             }
             Message::SwitchProfile(name) => {
                 self.settings.active_profile = name.clone();
@@ -895,6 +1041,7 @@ impl App {
                     return iced::window::close(id);
                 } else {
                     stop_headset_eq();
+                    MacroRuntime::global().stop_all();
                     return iced::exit();
                 }
             }
@@ -935,6 +1082,7 @@ impl App {
             }
             Message::TrayQuit => {
                 stop_headset_eq();
+                MacroRuntime::global().stop_all();
                 return iced::exit();
             }
             Message::AnimTick(now) => {
@@ -951,13 +1099,31 @@ impl App {
             Message::SelectDevice(idx) => {
                 self.show_settings = false;
                 self.show_rgb_sync = false;
+                self.show_macros = false;
                 if let Some(dev) = self.devices.get(idx).cloned() {
                     let kind = dev.kind;
                     let filter = dev.filter_hint.clone();
+                    let has_mouse_hw =
+                        dev.supports_dpi || dev.supports_polling_rate || dev.supports_rgb;
+                    let supports_rgb = dev.supports_rgb;
                     self.selected = Some(dev);
                     match kind {
-                        UiDeviceKind::Mouse => self.load_mouse(),
-                        UiDeviceKind::Keyboard => self.load_keyboard(),
+                        UiDeviceKind::Mouse => {
+                            if !has_mouse_hw {
+                                self.mouse_tab = MouseTab::Buttons;
+                            } else {
+                                self.mouse_tab = MouseTab::Sensitivity;
+                            }
+                            self.load_mouse();
+                        }
+                        UiDeviceKind::Keyboard => {
+                            if !supports_rgb {
+                                self.kb_tab = KeyboardTab::Keys;
+                            } else {
+                                self.kb_tab = KeyboardTab::PerformanceRgb;
+                                self.load_keyboard();
+                            }
+                        }
                         UiDeviceKind::Motherboard => {
                             self.sys_zone = "all".to_string();
                         }
@@ -987,7 +1153,7 @@ impl App {
                 self.selected = None;
                 self.show_settings = false;
                 self.show_rgb_sync = false;
-                self.devices = scan_devices();
+                self.show_macros = false;
             }
 
             // Mouse
@@ -1176,6 +1342,7 @@ impl App {
             }
 
             // Keyboard (Corsair)
+            Message::SetKbTab(tab) => self.kb_tab = tab,
             Message::RefreshKeyboard => self.load_keyboard(),
             Message::KbBrightnessChanged(v) => self.kb_brightness = v,
             Message::CommitKbBrightness => match apply_keyboard_brightness(self.kb_brightness) {
@@ -1378,6 +1545,144 @@ impl App {
                     self.sync_effect.label()
                 ));
             }
+            Message::SelectMacro(idx) => {
+                if idx < self.macro_store.macros.len() {
+                    self.selected_macro_idx = Some(idx);
+                }
+            }
+            Message::CreateMacro => {
+                let n = self.macro_store.macros.len() + 1;
+                self.macro_store.macros.push(MacroDefinition {
+                    id: format!("macro_{n}"),
+                    name: format!("Macro {n}"),
+                    enabled: true,
+                    trigger: MacroTrigger::MouseSideForward,
+                    repeat_mode: RepeatMode::Once,
+                    steps: vec![MacroStep::KeyCombo {
+                        keys: vec!["KEY_LEFTCTRL".into(), "KEY_C".into()],
+                    }],
+                });
+                self.selected_macro_idx = Some(self.macro_store.macros.len() - 1);
+            }
+            Message::DeleteMacro(idx) => {
+                if idx < self.macro_store.macros.len() {
+                    self.macro_store.macros.remove(idx);
+                    self.selected_macro_idx = if self.macro_store.macros.is_empty() {
+                        None
+                    } else {
+                        Some(idx.min(self.macro_store.macros.len() - 1))
+                    };
+                    let _ = self.macro_store.save();
+                    let _ = MacroRuntime::global().sync_macros(self.macro_store.macros.clone());
+                    self.set_ok("Macro eliminada");
+                }
+            }
+            Message::ToggleMacroEnabled(idx) => {
+                if let Some(m) = self.macro_store.macros.get_mut(idx) {
+                    m.enabled = !m.enabled;
+                }
+                let _ = self.macro_store.save();
+                match MacroRuntime::global().sync_macros(self.macro_store.macros.clone()) {
+                    Ok(()) => self.set_ok("Estado de macro actualizado"),
+                    Err(e) => self.set_err(e),
+                }
+            }
+            Message::MacroNameChanged(name) => {
+                if let Some(m) = self
+                    .selected_macro_idx
+                    .and_then(|i| self.macro_store.macros.get_mut(i))
+                {
+                    m.name = name;
+                }
+            }
+            Message::MacroTriggerChanged(trigger) => {
+                if let Some(m) = self
+                    .selected_macro_idx
+                    .and_then(|i| self.macro_store.macros.get_mut(i))
+                {
+                    m.trigger = trigger;
+                }
+            }
+            Message::MacroRepeatChanged(mode) => {
+                if let Some(m) = self
+                    .selected_macro_idx
+                    .and_then(|i| self.macro_store.macros.get_mut(i))
+                {
+                    m.repeat_mode = mode;
+                }
+            }
+            Message::MacroAddStep(step) => {
+                if let Some(m) = self
+                    .selected_macro_idx
+                    .and_then(|i| self.macro_store.macros.get_mut(i))
+                {
+                    m.steps.push(step);
+                }
+            }
+            Message::MacroRemoveStep(sidx) => {
+                if let Some(m) = self
+                    .selected_macro_idx
+                    .and_then(|i| self.macro_store.macros.get_mut(i))
+                {
+                    if sidx < m.steps.len() {
+                        m.steps.remove(sidx);
+                    }
+                }
+            }
+            Message::CustomMacroKeyChanged(val) => {
+                self.custom_macro_key = val;
+            }
+            Message::MacroAddCustomKey => {
+                let raw = self.custom_macro_key.trim().to_ascii_uppercase();
+                if !raw.is_empty() {
+                    if let Some(m) = self
+                        .selected_macro_idx
+                        .and_then(|i| self.macro_store.macros.get_mut(i))
+                    {
+                        m.steps.push(MacroStep::KeyTap { key: raw });
+                        self.custom_macro_key.clear();
+                    }
+                }
+            }
+            Message::SaveAndSyncMacros => {
+                if let Err(e) = self.macro_store.save() {
+                    self.set_err(format!("Error guardando macros: {e}"));
+                } else {
+                    match MacroRuntime::global().sync_macros(self.macro_store.macros.clone()) {
+                        Ok(()) => self.set_ok("Macros guardadas y activas"),
+                        Err(e) => self.set_err(e),
+                    }
+                }
+            }
+            Message::StopAllMacros => {
+                MacroRuntime::global().stop_all();
+                self.set_ok("Todas las macros detenidas");
+            }
+            Message::AssignQuickButton(trigger, action) => {
+                let id = format!("btn_{}", trigger.evdev_code());
+                self.macro_store.macros.retain(|m| m.id != id);
+                if action != QuickButtonAction::Default {
+                    let steps = action.to_steps(&self.macro_store.macros);
+                    if !steps.is_empty() {
+                        self.macro_store.macros.push(MacroDefinition {
+                            id,
+                            name: format!("{action}"),
+                            enabled: true,
+                            trigger,
+                            repeat_mode: RepeatMode::Once,
+                            steps,
+                        });
+                    }
+                }
+                if let Err(e) = self.macro_store.save() {
+                    self.set_err(format!("Error guardando botón: {e}"));
+                } else {
+                    match MacroRuntime::global().sync_macros(self.macro_store.macros.clone()) {
+                        Ok(()) => self.set_ok(format!("Botón actualizado: {action}")),
+                        Err(e) => self.set_err(e),
+                    }
+                }
+            }
         }
         iced::Task::none()
     }
@@ -1388,6 +1693,8 @@ impl App {
             self.view_settings()
         } else if self.show_rgb_sync {
             self.view_rgb_sync()
+        } else if self.show_macros {
+            self.view_macros()
         } else {
             match &self.selected {
                 None => self.view_home(),
@@ -1452,8 +1759,11 @@ impl App {
     }
 
     fn view_topbar(&self) -> Element<'_, Message> {
-        let left: Element<'_, Message> =
-            if self.selected.is_some() || self.show_settings || self.show_rgb_sync {
+        let left: Element<'_, Message> = if self.selected.is_some()
+            || self.show_settings
+            || self.show_rgb_sync
+            || self.show_macros
+        {
             button(
                 row![
                     icons::render(icons::Icon::ArrowLeft, 14.0, theme::TEXT_PRIMARY),
@@ -1748,6 +2058,20 @@ impl App {
                 .padding([11, 14])
                 .style(theme::secondary_btn)
                 .on_press(Message::OpenRgbSync),
+                button(
+                    row![
+                        icons::render(icons::Icon::Zap, 16.0, theme::ACCENT_CYAN),
+                        text(self.i18n.t("macros_nav"))
+                            .size(13)
+                            .color(theme::TEXT_PRIMARY),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([11, 14])
+                .style(theme::secondary_btn)
+                .on_press(Message::OpenMacros),
                 vertical_space(),
                 container(
                     column![
@@ -2325,43 +2649,123 @@ impl App {
             .map(|p| p.use_onboard_memory)
             .unwrap_or(false);
 
-        let left_rail = container(
-            column![
-                text("AJUSTES DE RATÓN")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
+        let selected_mouse = self.selected.as_ref();
+        let supports_dpi = selected_mouse.map(|d| d.supports_dpi).unwrap_or(true);
+        let supports_rate = selected_mouse
+            .map(|d| d.supports_polling_rate)
+            .unwrap_or(true);
+        let supports_rgb = selected_mouse.map(|d| d.supports_rgb).unwrap_or(true);
+        let has_perf_tab = supports_dpi || supports_rate;
+
+        let mut rail_col = column![
+            text("AJUSTES DE RATÓN")
+                .size(11)
+                .color(theme::TEXT_MUTED),
+        ]
+        .spacing(10)
+        .padding(16);
+
+        if has_perf_tab {
+            rail_col = rail_col.push(
                 button(text("Sensibilidad (DPI)").size(13))
                     .width(Length::Fill)
                     .padding([11, 14])
                     .style(theme::nav_btn(self.mouse_tab == MouseTab::Sensitivity))
                     .on_press(Message::SetMouseTab(MouseTab::Sensitivity)),
+            );
+        }
+        if supports_rgb {
+            rail_col = rail_col.push(
                 button(text("Iluminación RGB").size(13))
                     .width(Length::Fill)
                     .padding([11, 14])
                     .style(theme::nav_btn(self.mouse_tab == MouseTab::Lighting))
                     .on_press(Message::SetMouseTab(MouseTab::Lighting)),
-                vertical_space(),
-                onboard_memory_card(UiDeviceKind::Mouse, mouse_onboard),
-                battery_block,
-            ]
-            .spacing(10)
-            .padding(16),
-        )
-        .width(Length::Fixed(220.0))
-        .height(Length::Fill)
-        .style(theme::panel_style);
+            );
+        }
+        rail_col = rail_col.push(
+            button(
+                row![
+                    icons::render(icons::Icon::Zap, 14.0, theme::ACCENT_CYAN),
+                    text("Botones").size(13),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([11, 14])
+            .style(theme::nav_btn(self.mouse_tab == MouseTab::Buttons))
+            .on_press(Message::SetMouseTab(MouseTab::Buttons)),
+        );
+
+        rail_col = rail_col.push(vertical_space());
+        if has_perf_tab || supports_rgb {
+            rail_col = rail_col.push(onboard_memory_card(UiDeviceKind::Mouse, mouse_onboard));
+        }
+        rail_col = rail_col.push(battery_block);
+
+        let left_rail = container(rail_col)
+            .width(Length::Fixed(220.0))
+            .height(Length::Fill)
+            .style(theme::panel_style);
 
         // Escenario central
-        let device_title = self
-            .mouse_snapshot
-            .as_ref()
-            .map(|s| s.name.as_str())
-            .unwrap_or("ASUS ROG Gladius III Wireless");
-        let conn_label = self
-            .mouse_snapshot
-            .as_ref()
-            .map(|s| s.connection.as_str())
-            .unwrap_or("2.4 GHz Dongle");
+        let device_title = selected_mouse
+            .map(|d| d.name.as_str())
+            .or_else(|| self.mouse_snapshot.as_ref().map(|s| s.name.as_str()))
+            .unwrap_or("Mouse");
+        let conn_label = selected_mouse
+            .map(|d| d.connection.as_str())
+            .or_else(|| self.mouse_snapshot.as_ref().map(|s| s.connection.as_str()))
+            .unwrap_or("HID");
+
+        let glow_effect = if supports_rgb {
+            self.rgb_mode
+        } else {
+            RgbEffectKind::Off
+        };
+
+        let stage_footer: Element<'_, Message> = if has_perf_tab || supports_rgb {
+            row![
+                container(text(" "))
+                    .width(Length::Fixed(12.0))
+                    .height(Length::Fixed(12.0))
+                    .style(move |_| iced::widget::container::Style {
+                        background: Some(iced::Background::Color(
+                            if !supports_rgb || self.rgb_mode == RgbEffectKind::Off {
+                                Color::from_rgb(0.25, 0.30, 0.38)
+                            } else {
+                                current_color
+                            }
+                        )),
+                        border: iced::Border {
+                            radius: 999.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }),
+                text(format!(
+                    "{} Hz  ·  {} niveles de DPI{}",
+                    self.polling_rate,
+                    self.dpi_stages.len(),
+                    if supports_rgb {
+                        format!("  ·  RGB {}", self.rgb_mode.label())
+                    } else {
+                        String::new()
+                    }
+                ))
+                .size(12)
+                .color(theme::TEXT_MUTED),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            text(format!("{conn_label} · Macros universales disponibles"))
+                .size(12)
+                .color(theme::TEXT_MUTED)
+                .into()
+        };
 
         let stage = container(
             column![
@@ -2375,7 +2779,7 @@ impl App {
                 .width(Length::Fill),
                 stack![
                     glow::AmbientGlow::from_effect(
-                        self.rgb_mode,
+                        glow_effect,
                         self.rgb_r,
                         self.rgb_g,
                         self.rgb_b,
@@ -2396,33 +2800,7 @@ impl App {
                 ]
                 .width(Length::Fill)
                 .height(Length::Fill),
-                row![
-                    container(text(" "))
-                        .width(Length::Fixed(12.0))
-                        .height(Length::Fixed(12.0))
-                        .style(move |_| iced::widget::container::Style {
-                            background: Some(iced::Background::Color(if self.rgb_mode == RgbEffectKind::Off {
-                                Color::from_rgb(0.25, 0.30, 0.38)
-                            } else {
-                                current_color
-                            })),
-                            border: iced::Border {
-                                radius: 999.0.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }),
-                    text(format!(
-                        "{} Hz  ·  {} niveles de DPI  ·  RGB {}",
-                        self.polling_rate,
-                        self.dpi_stages.len(),
-                        self.rgb_mode.label()
-                    ))
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
+                stage_footer,
             ]
             .align_x(Alignment::Center)
             .padding(24)
@@ -2432,7 +2810,15 @@ impl App {
         .height(Length::Fill);
 
         // Panel derecho
-        let right_content: Element<'_, Message> = match self.mouse_tab {
+        let mouse_pid = selected_mouse.map(|d| d.pid).unwrap_or(0);
+        let has_side_btns = selected_mouse.map(|d| d.has_side_buttons).unwrap_or(true);
+        let right_content: Element<'_, Message> = if self.mouse_tab == MouseTab::Buttons
+            || (!has_perf_tab && !supports_rgb)
+        {
+            self.view_button_remapper(mouse_pid, false, has_side_btns)
+        } else {
+            match self.mouse_tab {
+            MouseTab::Buttons => self.view_button_remapper(mouse_pid, false, has_side_btns),
             MouseTab::Sensitivity => {
                 let mut dpi_col = column![
                     text("Niveles de DPI").size(16).color(theme::TEXT_PRIMARY),
@@ -2624,6 +3010,7 @@ impl App {
                     .spacing(12),
                 )
                 .into()
+            }
             }
         };
 
@@ -2847,7 +3234,7 @@ impl App {
                         ]
                         .align_y(Alignment::Center),
                         slider(-12.0..=12.0, val, move |v| Message::EqBandChanged(idx, v))
-                            .step(0.5)
+                            .step(0.5_f32)
                             .on_release(Message::CommitEq)
                             .style(theme::hub_slider),
                     ]
@@ -3040,16 +3427,22 @@ impl App {
     }
 
     fn view_keyboard<'a>(&'a self, dev: &'a DetectedDevice) -> Element<'a, Message> {
-        let kb_title = self
-            .kb_snapshot
-            .as_ref()
-            .map(|s| s.name.as_str())
-            .unwrap_or(dev.name.as_str());
-        let pkt_info = self
-            .kb_snapshot
-            .as_ref()
-            .map(|s| format!("Bragi · {} B", s.packet_size))
-            .unwrap_or_else(|| "Bragi HID".to_string());
+        let kb_title = if dev.supports_rgb {
+            self.kb_snapshot
+                .as_ref()
+                .map(|s| s.name.as_str())
+                .unwrap_or(dev.name.as_str())
+        } else {
+            dev.name.as_str()
+        };
+        let pkt_info = if dev.supports_rgb {
+            self.kb_snapshot
+                .as_ref()
+                .map(|s| format!("Bragi · {} B", s.packet_size))
+                .unwrap_or_else(|| "Bragi HID".to_string())
+        } else {
+            dev.connection.clone()
+        };
 
         let kb_onboard = self
             .profiles
@@ -3058,24 +3451,51 @@ impl App {
             .map(|p| p.use_onboard_memory)
             .unwrap_or(false);
 
-        let left_rail = container(
-            column![
-                text("TECLADO CORSAIR")
-                    .size(11)
-                    .color(theme::TEXT_MUTED),
+        let mut rail_col = column![
+            text("TECLADO")
+                .size(11)
+                .color(theme::TEXT_MUTED),
+        ]
+        .spacing(10)
+        .padding(16);
+
+        if dev.supports_rgb {
+            rail_col = rail_col.push(
                 button(text("Iluminación y AXON").size(13))
                     .width(Length::Fill)
                     .padding([11, 14])
-                    .style(theme::nav_btn(true)),
-                vertical_space(),
-                onboard_memory_card(UiDeviceKind::Keyboard, kb_onboard),
+                    .style(theme::nav_btn(self.kb_tab == KeyboardTab::PerformanceRgb))
+                    .on_press(Message::SetKbTab(KeyboardTab::PerformanceRgb)),
+            );
+        }
+
+        rail_col = rail_col.push(
+            button(
+                row![
+                    icons::render(icons::Icon::Zap, 14.0, theme::ACCENT_CYAN),
+                    text("Teclas y Macros").size(13),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([11, 14])
+            .style(theme::nav_btn(self.kb_tab == KeyboardTab::Keys))
+            .on_press(Message::SetKbTab(KeyboardTab::Keys)),
+        );
+
+        rail_col = rail_col.push(vertical_space());
+
+        if dev.supports_rgb {
+            rail_col = rail_col.push(onboard_memory_card(UiDeviceKind::Keyboard, kb_onboard));
+            rail_col = rail_col.push(
                 container(
                     column![
                         row![
                             text("PROTOCOLO").size(11).color(theme::TEXT_MUTED),
                             horizontal_space(),
-                            button(text("↻").size(12))
-                                .padding([2, 6])
+                            button(icons::render(icons::Icon::Refresh, 12.0, theme::TEXT_PRIMARY))
+                                .padding([3, 6])
                                 .style(theme::secondary_btn)
                                 .on_press(Message::RefreshKeyboard),
                         ]
@@ -3094,76 +3514,126 @@ impl App {
                 .width(Length::Fill)
                 .padding(14)
                 .style(theme::card_style),
-            ]
-            .spacing(10)
-            .padding(16),
-        )
-        .width(Length::Fixed(220.0))
-        .height(Length::Fill)
-        .style(theme::panel_style);
+            );
+        } else {
+            let bat_label = match dev.battery_percent {
+                Some(p) if dev.charging => format!("{p}% (Cargando)"),
+                Some(p) => format!("{p}%"),
+                None => "Conectado".to_string(),
+            };
+            rail_col = rail_col.push(
+                container(
+                    column![
+                        text("CONEXIÓN / BATERÍA").size(11).color(theme::TEXT_MUTED),
+                        text(pkt_info).size(12).color(theme::ACCENT_CYAN),
+                        text(bat_label).size(13).color(theme::ACCENT_GREEN),
+                    ]
+                    .spacing(6),
+                )
+                .width(Length::Fill)
+                .padding(14)
+                .style(theme::card_style),
+            );
+        }
+
+        let left_rail = container(rail_col)
+            .width(Length::Fixed(220.0))
+            .height(Length::Fill)
+            .style(theme::panel_style);
 
         let current_color = Color::from_rgb8(self.kb_r, self.kb_g, self.kb_b);
+
+        let kb_image_area: Element<'a, Message> = if dev.supports_rgb {
+            stack![
+                glow::AmbientGlow::from_effect(
+                    self.kb_effect,
+                    self.kb_r,
+                    self.kb_g,
+                    self.kb_b,
+                    self.kb_speed,
+                    self.anim_t,
+                )
+                .view(),
+                container(
+                    image(self.images.for_kind(UiDeviceKind::Keyboard))
+                        .content_fit(ContentFit::Contain)
+                        .width(Length::Fixed(390.0))
+                        .height(Length::Fixed(340.0)),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill),
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        } else {
+            container(
+                image(self.images.for_kind(UiDeviceKind::Keyboard))
+                    .content_fit(ContentFit::Contain)
+                    .width(Length::Fixed(390.0))
+                    .height(Length::Fixed(340.0)),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into()
+        };
+
+        let kb_footer: Element<'a, Message> = if dev.supports_rgb {
+            row![
+                container(text(" "))
+                    .width(Length::Fixed(12.0))
+                    .height(Length::Fixed(12.0))
+                    .style(move |_| iced::widget::container::Style {
+                        background: Some(iced::Background::Color(current_color)),
+                        border: iced::Border {
+                            radius: 999.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }),
+                text(format!(
+                    "{} Hz  ·  Brillo {}%  ·  {}",
+                    self.kb_polling_rate,
+                    self.kb_brightness,
+                    if self.kb_software_mode {
+                        "Modo Software"
+                    } else {
+                        "Modo Hardware"
+                    }
+                ))
+                .size(12)
+                .color(theme::TEXT_MUTED),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            text(format!("{}  ·  Teclas y Macros por software", dev.connection))
+                .size(12)
+                .color(theme::TEXT_MUTED)
+                .into()
+        };
 
         let stage = container(
             column![
                 column![
-                    container(text("Corsair · USB AXON").size(11).color(theme::ACCENT_CYAN))
-                        .padding([4, 10])
-                        .style(theme::pill_style),
+                    container(
+                        text(format!("{} · {}", dev.brand, dev.connection))
+                            .size(11)
+                            .color(theme::ACCENT_CYAN)
+                    )
+                    .padding([4, 10])
+                    .style(theme::pill_style),
                     text(kb_title).size(19).color(theme::TEXT_PRIMARY),
                 ]
                 .spacing(8)
                 .width(Length::Fill),
-                stack![
-                    glow::AmbientGlow::from_effect(
-                        self.kb_effect,
-                        self.kb_r,
-                        self.kb_g,
-                        self.kb_b,
-                        self.kb_speed,
-                        self.anim_t,
-                    )
-                    .view(),
-                    container(
-                        image(self.images.for_kind(UiDeviceKind::Keyboard))
-                            .content_fit(ContentFit::Contain)
-                            .width(Length::Fixed(390.0))
-                            .height(Length::Fixed(340.0)),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
-                ]
-                .width(Length::Fill)
-                .height(Length::Fill),
-                row![
-                    container(text(" "))
-                        .width(Length::Fixed(12.0))
-                        .height(Length::Fixed(12.0))
-                        .style(move |_| iced::widget::container::Style {
-                            background: Some(iced::Background::Color(current_color)),
-                            border: iced::Border {
-                                radius: 999.0.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }),
-                    text(format!(
-                        "{} Hz  ·  Brillo {}%  ·  {}",
-                        self.kb_polling_rate,
-                        self.kb_brightness,
-                        if self.kb_software_mode {
-                            "Modo Software"
-                        } else {
-                            "Modo Hardware"
-                        }
-                    ))
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
+                kb_image_area,
+                kb_footer,
             ]
             .align_x(Alignment::Center)
             .padding(24)
@@ -3356,10 +3826,12 @@ impl App {
             );
         }
 
-        let right_panel = container(
+        let right_content: Element<'_, Message> = if self.kb_tab == KeyboardTab::Keys {
+            self.view_button_remapper(dev.pid, true, true)
+        } else {
             scrollable(
                 column![
-                    text("Control K70 RGB TKL").size(16).color(theme::TEXT_PRIMARY),
+                    text(kb_title).size(16).color(theme::TEXT_PRIMARY),
                     text("Protocolo Corsair Bragi: brillo, RGB directo y tasa AXON.")
                         .size(12)
                         .color(theme::TEXT_MUTED),
@@ -3370,13 +3842,29 @@ impl App {
                     text("TASA DE SONDEO AXON").size(11).color(theme::TEXT_MUTED),
                     column![rate_row_1, rate_row_2].spacing(6),
                 ]
-                .spacing(12),
-            ),
-        )
-        .width(Length::Fixed(390.0))
-        .height(Length::Fill)
-        .padding(22)
-        .style(theme::panel_style);
+                .spacing(12)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: 12.0,
+                    bottom: 8.0,
+                    left: 0.0,
+                }),
+            )
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(5)
+                    .margin(2)
+                    .scroller_width(5),
+            ))
+            .style(theme::hub_scrollable)
+            .into()
+        };
+
+        let right_panel = container(right_content)
+            .width(Length::Fixed(390.0))
+            .height(Length::Fill)
+            .padding(22)
+            .style(theme::panel_style);
 
         row![left_rail, stage, right_panel]
             .width(Length::Fill)
@@ -4051,6 +4539,486 @@ impl App {
         .style(theme::panel_style);
 
         row![stage, right_panel]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+
+    fn current_quick_action(&self, trigger: MacroTrigger) -> QuickButtonAction {
+        let id = format!("btn_{}", trigger.evdev_code());
+        let Some(existing) = self.macro_store.macros.iter().find(|m| m.id == id && m.enabled)
+        else {
+            return QuickButtonAction::Default;
+        };
+        let opts = QuickButtonAction::all_options(&self.macro_store.macros);
+        for opt in opts {
+            if opt != QuickButtonAction::Default && format!("{opt}") == existing.name {
+                return opt;
+            }
+        }
+        QuickButtonAction::Default
+    }
+
+    fn view_button_remapper(
+        &self,
+        pid: u16,
+        is_keyboard: bool,
+        has_side_buttons: bool,
+    ) -> Element<'_, Message> {
+        let mut triggers = detect_device_triggers(pid, is_keyboard);
+        if !is_keyboard && !has_side_buttons {
+            triggers.retain(|t| {
+                !matches!(
+                    t,
+                    MacroTrigger::MouseSideForward | MacroTrigger::MouseSideBack
+                )
+            });
+        }
+        let options = QuickButtonAction::all_options(&self.macro_store.macros);
+
+        let mut list_col = column![
+            text(if is_keyboard {
+                "Teclas configurables"
+            } else {
+                "Botones del ratón"
+            })
+            .size(16)
+            .color(theme::TEXT_PRIMARY),
+            text("Asigna accesos rápidos, controles multimedia o cualquiera de tus macros directamente a cada botón detectado.")
+                .size(12)
+                .color(theme::TEXT_MUTED),
+        ]
+        .spacing(12);
+
+        for trig in triggers {
+            let selected = Some(self.current_quick_action(trig));
+            list_col = list_col.push(
+                container(
+                    column![
+                        text(trig.label()).size(12).color(theme::TEXT_PRIMARY),
+                        pick_list(options.clone(), selected, move |act| {
+                            Message::AssignQuickButton(trig, act)
+                        })
+                        .width(Length::Fill)
+                        .padding([8, 12])
+                        .text_size(12)
+                        .style(theme::hub_pick_list)
+                        .menu_style(theme::hub_pick_list_menu),
+                    ]
+                    .spacing(6),
+                )
+                .width(Length::Fill)
+                .padding(14)
+                .style(theme::card_style),
+            );
+        }
+
+        list_col = list_col.push(
+            button(
+                row![
+                    icons::render(icons::Icon::Zap, 14.0, theme::ACCENT_CYAN),
+                    text("Abrir editor de Macros avanzadas").size(12),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([10, 14])
+            .style(theme::secondary_btn)
+            .on_press(Message::OpenMacros),
+        );
+
+        scrollable(list_col.padding(iced::Padding {
+            top: 0.0,
+            right: 12.0,
+            bottom: 8.0,
+            left: 0.0,
+        }))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new()
+                .width(5)
+                .margin(2)
+                .scroller_width(5),
+        ))
+        .style(theme::hub_scrollable)
+        .into()
+    }
+
+    fn view_macros(&self) -> Element<'_, Message> {
+        let mut list_col = column![
+            row![
+                text("MACROS").size(11).color(theme::TEXT_MUTED),
+                horizontal_space(),
+                text(format!("{}", self.macro_store.macros.len()))
+                    .size(11)
+                    .color(theme::ACCENT_CYAN),
+            ]
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8);
+
+        for (idx, m) in self.macro_store.macros.iter().enumerate() {
+            let selected = self.selected_macro_idx == Some(idx);
+            list_col = list_col.push(
+                container(
+                    row![
+                        button(
+                            column![
+                                text(&m.name).size(13).color(theme::TEXT_PRIMARY),
+                                text(m.trigger.label()).size(10).color(theme::TEXT_MUTED),
+                            ]
+                            .spacing(2)
+                            .width(Length::Fill),
+                        )
+                        .width(Length::Fill)
+                        .padding([6, 8])
+                        .style(theme::nav_btn(selected))
+                        .on_press(Message::SelectMacro(idx)),
+                        toggler(m.enabled)
+                            .size(18.0)
+                            .style(theme::hub_toggler)
+                            .on_toggle(move |_| Message::ToggleMacroEnabled(idx)),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([4, 6])
+                .style(theme::card_style),
+            );
+        }
+
+        let left_rail = container(
+            column![
+                scrollable(list_col.padding(iced::Padding {
+                    top: 0.0,
+                    right: 8.0,
+                    bottom: 8.0,
+                    left: 0.0,
+                }))
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new()
+                        .width(5)
+                        .margin(2)
+                        .scroller_width(5),
+                ))
+                .style(theme::hub_scrollable)
+                .height(Length::Fill),
+                button(
+                    row![
+                        icons::render(
+                            icons::Icon::Plus,
+                            14.0,
+                            Color::from_rgb(0.04, 0.06, 0.09)
+                        ),
+                        text("Nueva macro").size(12),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([10, 12])
+                .style(theme::primary_btn)
+                .on_press(Message::CreateMacro),
+                button(
+                    text("Detener todas (Esc)")
+                        .size(11)
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([8, 10])
+                .style(theme::danger_toggle_btn(false))
+                .on_press(Message::StopAllMacros),
+            ]
+            .spacing(10)
+            .padding(16),
+        )
+        .width(Length::Fixed(270.0))
+        .height(Length::Fill)
+        .style(theme::panel_style);
+
+        let editor: Element<'_, Message> = if let Some((idx, m)) = self
+            .selected_macro_idx
+            .and_then(|i| self.macro_store.macros.get(i).map(|m| (i, m)))
+        {
+            let repeat_btn = |mode: RepeatMode| {
+                button(
+                    text(mode.label())
+                        .size(12)
+                        .width(Length::Fill)
+                        .align_x(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([8, 6])
+                .style(theme::nav_btn(m.repeat_mode == mode))
+                .on_press(Message::MacroRepeatChanged(mode))
+            };
+
+            let quick_chip = |label: &'static str, step: MacroStep| {
+                button(text(label).size(11).wrapping(text::Wrapping::None))
+                    .padding([6, 10])
+                    .style(theme::secondary_btn)
+                    .on_press(Message::MacroAddStep(step))
+            };
+
+            let mut steps_col = column![].spacing(6);
+            if m.steps.is_empty() {
+                steps_col = steps_col.push(
+                    text("Agrega pasos usando los accesos rápidos o escribe una tecla.")
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
+                );
+            } else {
+                for (sidx, step) in m.steps.iter().enumerate() {
+                    steps_col = steps_col.push(
+                        container(
+                            row![
+                                text(format!("#{}", sidx + 1))
+                                    .size(11)
+                                    .color(theme::ACCENT_CYAN)
+                                    .width(Length::Fixed(28.0)),
+                                text(step.summary())
+                                    .size(12)
+                                    .color(theme::TEXT_PRIMARY)
+                                    .width(Length::Fill),
+                                button(icons::render(
+                                    icons::Icon::Close,
+                                    11.0,
+                                    theme::TEXT_MUTED
+                                ))
+                                .padding([4, 6])
+                                .style(theme::secondary_btn)
+                                .on_press(Message::MacroRemoveStep(sidx)),
+                            ]
+                            .spacing(8)
+                            .align_y(Alignment::Center),
+                        )
+                        .width(Length::Fill)
+                        .padding([8, 12])
+                        .style(theme::card_style),
+                    );
+                }
+            }
+
+            scrollable(
+                column![
+                    row![
+                        column![
+                            text("Editor de Macros Universales")
+                                .size(20)
+                                .color(theme::TEXT_PRIMARY),
+                            text("Funciona en cualquier ratón o teclado (USB y Bluetooth) en Wayland y X11.")
+                                .size(12)
+                                .color(theme::TEXT_MUTED),
+                        ]
+                        .spacing(4)
+                        .width(Length::Fill),
+                        button(text("Eliminar").size(12))
+                            .padding([8, 14])
+                            .style(theme::danger_toggle_btn(true))
+                            .on_press(Message::DeleteMacro(idx)),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                    container(
+                        column![
+                            row![
+                                column![
+                                    text("Nombre").size(11).color(theme::TEXT_MUTED),
+                                    text_input("Nombre de la macro...", &m.name)
+                                        .on_input(Message::MacroNameChanged)
+                                        .padding([8, 12])
+                                        .size(13)
+                                        .style(theme::hub_text_input),
+                                ]
+                                .spacing(6)
+                                .width(Length::Fill),
+                                column![
+                                    text("Botón / Tecla disparador").size(11).color(theme::TEXT_MUTED),
+                                    pick_list(
+                                        MacroTrigger::ALL,
+                                        Some(m.trigger),
+                                        Message::MacroTriggerChanged,
+                                    )
+                                    .width(Length::Fixed(260.0))
+                                    .padding([8, 12])
+                                    .text_size(12)
+                                    .style(theme::hub_pick_list)
+                                    .menu_style(theme::hub_pick_list_menu),
+                                ]
+                                .spacing(6),
+                            ]
+                            .spacing(14),
+                            column![
+                                text("Modo de ejecución").size(11).color(theme::TEXT_MUTED),
+                                row![
+                                    repeat_btn(RepeatMode::Once),
+                                    repeat_btn(RepeatMode::WhileHeld),
+                                    repeat_btn(RepeatMode::Toggle),
+                                ]
+                                .spacing(8),
+                            ]
+                            .spacing(6),
+                        ]
+                        .spacing(14),
+                    )
+                    .width(Length::Fill)
+                    .padding(18)
+                    .style(theme::card_style),
+                    container(
+                        column![
+                            text("AGREGAR PASOS RÁPIDOS").size(11).color(theme::TEXT_MUTED),
+                            row![
+                                quick_chip(
+                                    "Ctrl + C",
+                                    MacroStep::KeyCombo {
+                                        keys: vec!["KEY_LEFTCTRL".into(), "KEY_C".into()],
+                                    }
+                                ),
+                                quick_chip(
+                                    "Ctrl + V",
+                                    MacroStep::KeyCombo {
+                                        keys: vec!["KEY_LEFTCTRL".into(), "KEY_V".into()],
+                                    }
+                                ),
+                                quick_chip(
+                                    "Play / Pausa",
+                                    MacroStep::KeyTap {
+                                        key: "KEY_PLAYPAUSE".into(),
+                                    }
+                                ),
+                                quick_chip(
+                                    "Vol +",
+                                    MacroStep::KeyTap {
+                                        key: "KEY_VOLUMEUP".into(),
+                                    }
+                                ),
+                                quick_chip(
+                                    "Vol -",
+                                    MacroStep::KeyTap {
+                                        key: "KEY_VOLUMEDOWN".into(),
+                                    }
+                                ),
+                                quick_chip(
+                                    "Silenciar",
+                                    MacroStep::KeyTap {
+                                        key: "KEY_MUTE".into(),
+                                    }
+                                ),
+                            ]
+                            .spacing(6),
+                            row![
+                                quick_chip(
+                                    "Espacio",
+                                    MacroStep::KeyTap {
+                                        key: "KEY_SPACE".into(),
+                                    }
+                                ),
+                                quick_chip(
+                                    "Enter",
+                                    MacroStep::KeyTap {
+                                        key: "KEY_ENTER".into(),
+                                    }
+                                ),
+                                quick_chip(
+                                    "Clic Izq",
+                                    MacroStep::MouseClick {
+                                        button: "BTN_LEFT".into(),
+                                    }
+                                ),
+                                quick_chip("Pausa 50ms", MacroStep::DelayMs { ms: 50 }),
+                                quick_chip("Pausa 200ms", MacroStep::DelayMs { ms: 200 }),
+                            ]
+                            .spacing(6),
+                            row![
+                                text_input(
+                                    "Tecla personalizada (ej. A, F5, M, TAB)...",
+                                    &self.custom_macro_key,
+                                )
+                                .on_input(Message::CustomMacroKeyChanged)
+                                .on_submit(Message::MacroAddCustomKey)
+                                .padding([8, 12])
+                                .size(12)
+                                .style(theme::hub_text_input)
+                                .width(Length::Fill),
+                                button(text("Agregar tecla").size(12))
+                                    .padding([8, 14])
+                                    .style(theme::secondary_btn)
+                                    .on_press(Message::MacroAddCustomKey),
+                            ]
+                            .spacing(8)
+                            .align_y(Alignment::Center),
+                        ]
+                        .spacing(10),
+                    )
+                    .width(Length::Fill)
+                    .padding(18)
+                    .style(theme::card_style),
+                    container(
+                        column![
+                            text(format!("SECUENCIA DE PASOS ({})", m.steps.len()))
+                                .size(11)
+                                .color(theme::TEXT_MUTED),
+                            steps_col,
+                        ]
+                        .spacing(10),
+                    )
+                    .width(Length::Fill)
+                    .padding(18)
+                    .style(theme::card_style),
+                    button(
+                        text("Guardar y activar macros")
+                            .size(13)
+                            .width(Length::Fill)
+                            .align_x(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding(12)
+                    .style(theme::primary_btn)
+                    .on_press(Message::SaveAndSyncMacros),
+                ]
+                .spacing(16)
+                .padding([24, 32])
+                .max_width(820),
+            )
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(5)
+                    .margin(2)
+                    .scroller_width(5),
+            ))
+            .style(theme::hub_scrollable)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        } else {
+            container(
+                column![
+                    icons::render(icons::Icon::Zap, 44.0, theme::ACCENT_CYAN),
+                    text("Sin macros configuradas")
+                        .size(18)
+                        .color(theme::TEXT_PRIMARY),
+                    text("Crea una macro para asignar atajos, controles multimedia o secuencias a los botones extra de tu ratón o teclado.")
+                        .size(13)
+                        .color(theme::TEXT_MUTED),
+                    button(text("+ Crear primera macro").size(13))
+                        .padding([10, 18])
+                        .style(theme::primary_btn)
+                        .on_press(Message::CreateMacro),
+                ]
+                .spacing(12)
+                .align_x(Alignment::Center)
+                .max_width(420),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into()
+        };
+
+        row![left_rail, editor]
             .width(Length::Fill)
             .height(Length::Fill)
             .into()

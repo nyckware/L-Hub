@@ -68,6 +68,10 @@ pub struct DetectedDevice {
     pub filter_hint: Option<String>,
     pub hid_path: Option<String>,
     pub pid: u16,
+    pub supports_dpi: bool,
+    pub supports_polling_rate: bool,
+    pub supports_rgb: bool,
+    pub has_side_buttons: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -213,6 +217,11 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                 if info.interface_number() != 0 {
                     continue;
                 }
+            } else if spec.protocol == ProtocolFamily::LogitechHidpp {
+                // Bluetooth HID++ mice expose usage_page 0xff43, 0xff00, or generic 0x0001 on uhid
+                if !matches!(info.usage_page(), 0xff43 | 0xff00 | 0x0001) {
+                    continue;
+                }
             } else {
                 continue;
             }
@@ -246,6 +255,10 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             filter_hint: None,
                             hid_path: Some(path),
                             pid,
+                            supports_dpi: spec.supports_dpi,
+                            supports_polling_rate: spec.supports_polling_rate,
+                            supports_rgb: spec.supports_rgb,
+                            has_side_buttons: spec.has_side_buttons,
                         });
                     }
                 }
@@ -266,6 +279,10 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             filter_hint: None,
                             hid_path: Some(path),
                             pid,
+                            supports_dpi: spec.supports_dpi,
+                            supports_polling_rate: spec.supports_polling_rate,
+                            supports_rgb: spec.supports_rgb,
+                            has_side_buttons: spec.has_side_buttons,
                         });
                     }
                 }
@@ -285,6 +302,10 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             filter_hint: None,
                             hid_path: Some(path),
                             pid,
+                            supports_dpi: spec.supports_dpi,
+                            supports_polling_rate: spec.supports_polling_rate,
+                            supports_rgb: spec.supports_rgb,
+                            has_side_buttons: spec.has_side_buttons,
                         });
                     }
                 }
@@ -304,31 +325,80 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             filter_hint: None,
                             hid_path: Some(path),
                             pid,
+                            supports_dpi: spec.supports_dpi,
+                            supports_polling_rate: spec.supports_polling_rate,
+                            supports_rgb: spec.supports_rgb,
+                            has_side_buttons: spec.has_side_buttons,
                         });
                     }
                 }
                 ProtocolFamily::LogitechHidpp => {
-                    let wireless = usb_match.connection == ConnectionType::WirelessDongle;
-                    if let Ok(dev) = LogitechHidppDevice::open_path(&path, wireless) {
-                        let hinfo = dev.inspect();
+                    let is_dj_paired_slot = (0x4000..=0x4fff).contains(&pid);
+                    let sysfs_power = read_sysfs_hidpp_power(&path);
+
+                    // For Logitech Unifying/Nano paired slots (0x4000..=0x4fff), skip devices
+                    // that the Linux hid-logitech-hidpp driver reports as offline (turned off).
+                    if is_dj_paired_slot {
+                        match sysfs_power {
+                            Some((false, _, _)) => continue,
+                            Some((true, _, _)) => {}
+                            None => {
+                                // Fallback: try HID++ ping on both 0xFF and slot 0x01
+                                let online = LogitechHidppDevice::open_path(&path, false)
+                                    .map(|d| d.is_online())
+                                    .unwrap_or(false)
+                                    || LogitechHidppDevice::open_path(&path, true)
+                                        .map(|d| d.is_online())
+                                        .unwrap_or(false);
+                                if !online {
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+
+                    let is_raw_receiver =
+                        usb_match.connection == ConnectionType::WirelessDongle && !is_dj_paired_slot;
+                    if let Ok(dev) = LogitechHidppDevice::open_path(&path, is_raw_receiver) {
+                        let (battery_percent, charging) = match sysfs_power {
+                            Some((_, pct, chg)) if pct.is_some() => (pct, chg),
+                            _ => match dev.read_battery() {
+                                Some((pct, chg)) => (Some(pct), chg),
+                                None => (None, false),
+                            },
+                        };
+                        let conn_label = match usb_match.connection {
+                            ConnectionType::Bluetooth => "Bluetooth",
+                            ConnectionType::WirelessDongle => "2.4 GHz Receiver",
+                            ConnectionType::Wired => "USB (HID++ 2.0)",
+                            ConnectionType::Unknown => "HID++ 2.0",
+                        };
+                        let kind = match spec.kind {
+                            peripherals_core::DeviceKind::Keyboard => UiDeviceKind::Keyboard,
+                            _ => UiDeviceKind::Mouse,
+                        };
                         devices.push(DetectedDevice {
                             id: format!("logitech-hidpp-{pid:04x}-{path}"),
-                            brand: "Logitech G".to_string(),
+                            brand: if spec.name.contains(" G ") || spec.name.starts_with("Logitech G") {
+                                "Logitech G".to_string()
+                            } else {
+                                "Logitech".to_string()
+                            },
                             name: spec.name.clone(),
-                            kind: UiDeviceKind::Mouse,
+                            kind,
                             protocol: spec.protocol,
                             status: spec.status,
-                            connection: if wireless {
-                                "Lightspeed / Receiver".to_string()
-                            } else {
-                                "USB (HID++ 2.0)".to_string()
-                            },
-                            battery_percent: hinfo.battery_percent,
-                            charging: hinfo.charging,
+                            connection: conn_label.to_string(),
+                            battery_percent,
+                            charging,
                             voltage_mv: None,
                             filter_hint: None,
                             hid_path: Some(path),
                             pid,
+                            supports_dpi: spec.supports_dpi,
+                            supports_polling_rate: spec.supports_polling_rate,
+                            supports_rgb: spec.supports_rgb,
+                            has_side_buttons: spec.has_side_buttons,
                         });
                     }
                 }
@@ -357,6 +427,10 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             filter_hint: None,
                             hid_path: Some(path),
                             pid,
+                            supports_dpi: spec.supports_dpi,
+                            supports_polling_rate: spec.supports_polling_rate,
+                            supports_rgb: spec.supports_rgb,
+                            has_side_buttons: spec.has_side_buttons,
                         });
                     }
                 }
@@ -384,6 +458,10 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
             filter_hint: None,
             hid_path: None,
             pid: 0,
+            supports_dpi: false,
+            supports_polling_rate: false,
+            supports_rgb: true,
+            has_side_buttons: false,
         });
     }
 
@@ -418,6 +496,10 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                 filter_hint: Some(name),
                 hid_path: None,
                 pid: 0,
+                supports_dpi: false,
+                supports_polling_rate: false,
+                supports_rgb: false,
+                has_side_buttons: false,
             });
         } else if lower.contains("yeti") || lower.contains("blue") || lower.contains("snowball") {
             devices.push(DetectedDevice {
@@ -438,6 +520,10 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                 filter_hint: Some(name),
                 hid_path: None,
                 pid: 0,
+                supports_dpi: false,
+                supports_polling_rate: false,
+                supports_rgb: false,
+                has_side_buttons: false,
             });
         }
     }
@@ -451,17 +537,41 @@ pub fn read_mouse_snapshot_for(dev: Option<&DetectedDevice>) -> Result<MouseSnap
             ProtocolFamily::LogitechHidpp => {
                 let path = d.hid_path.as_deref().ok_or("sin ruta HID")?;
                 let wireless = d.connection.contains("Lightspeed");
-                let h = LogitechHidppDevice::open_path(path, wireless).map_err(|e| e.to_string())?;
-                let info = h.inspect();
-                let dpi = info.current_dpi.unwrap_or(800);
+                let sysfs_power = read_sysfs_hidpp_power(path);
+                let mut battery_percent = sysfs_power.and_then(|(_, pct, _)| pct);
+                let mut charging = sysfs_power.map(|(_, _, chg)| chg).unwrap_or(false);
+                let mut dpi = 800u16;
+                let mut polling_rate_hz = 1000u16;
+
+                if battery_percent.is_none() || d.supports_dpi || d.supports_polling_rate {
+                    if let Ok(h) = LogitechHidppDevice::open_path(path, wireless) {
+                        if battery_percent.is_none() {
+                            if let Some((pct, chg)) = h.read_battery() {
+                                battery_percent = Some(pct);
+                                charging = chg;
+                            }
+                        }
+                        if d.supports_dpi {
+                            if let Some(v) = h.read_dpi() {
+                                dpi = v;
+                            }
+                        }
+                        if d.supports_polling_rate {
+                            if let Some(v) = h.read_polling_rate() {
+                                polling_rate_hz = v;
+                            }
+                        }
+                    }
+                }
+
                 return Ok(MouseSnapshot {
                     name: d.name.clone(),
                     connection: d.connection.clone(),
-                    battery_percent: info.battery_percent,
-                    charging: info.charging,
+                    battery_percent,
+                    charging,
                     voltage_mv: None,
                     dpi_stages: vec![dpi],
-                    polling_rate_hz: info.polling_rate_hz.unwrap_or(1000),
+                    polling_rate_hz,
                 });
             }
             ProtocolFamily::RazerHid => {
@@ -1202,4 +1312,52 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
 pub fn open_supported_devices_list(repo: &str) -> Result<(), String> {
     let url = format!("https://github.com/{repo}/blob/main/SUPPORTED_DEVICES.md");
     open_external_url(&url)
+}
+
+/// Reads online state, battery percentage, and charging status exposed by the Linux kernel's
+/// `hid-logitech-hidpp` driver at `/sys/class/hidraw/<hidrawN>/device/power_supply/hidpp_battery_*`.
+///
+/// Returns `Some((online, battery_percent, charging))` when a matching sysfs power_supply entry exists.
+fn read_sysfs_hidpp_power(hid_path: &str) -> Option<(bool, Option<u8>, bool)> {
+    let hidraw_name = std::path::Path::new(hid_path).file_name()?.to_str()?;
+    let ps_dir = std::path::Path::new("/sys/class/hidraw")
+        .join(hidraw_name)
+        .join("device/power_supply");
+
+    let entries = std::fs::read_dir(&ps_dir).ok()?;
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let online = std::fs::read_to_string(dir.join("online"))
+            .ok()
+            .map(|s| s.trim() == "1")
+            .unwrap_or(true);
+
+        let capacity = std::fs::read_to_string(dir.join("capacity"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .map(|v| v.min(100))
+            .or_else(|| {
+                let lvl = std::fs::read_to_string(dir.join("capacity_level")).ok()?;
+                match lvl.trim().to_ascii_lowercase().as_str() {
+                    "full" => Some(100),
+                    "high" => Some(80),
+                    "normal" => Some(50),
+                    "low" => Some(20),
+                    "critical" => Some(5),
+                    _ => None,
+                }
+            });
+
+        let charging = std::fs::read_to_string(dir.join("status"))
+            .ok()
+            .map(|s| s.trim().eq_ignore_ascii_case("charging"))
+            .unwrap_or(false);
+
+        return Some((online, capacity, charging));
+    }
+
+    None
 }

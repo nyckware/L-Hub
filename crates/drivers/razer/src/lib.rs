@@ -17,7 +17,7 @@ use std::thread;
 use std::time::Duration;
 
 use hidapi::{HidApi, HidDevice};
-use peripherals_core::{DeviceError, LightingEffect, RgbColor};
+use peripherals_core::{DeviceError, LightingEffect};
 use tracing::debug;
 
 const RAZER_REPORT_LEN: usize = 90;
@@ -58,18 +58,22 @@ impl RazerHidDevice {
         })
     }
 
-    pub fn send_command(
+    fn send_with_tx_id(
         &self,
+        tx_id: u8,
         command_class: u8,
         command_id: u8,
         args: &[u8],
     ) -> Result<[u8; RAZER_REPORT_LEN], DeviceError> {
-        let report = build_razer_report(self.transaction_id, command_class, command_id, args);
+        let report = build_razer_report(tx_id, command_class, command_id, args);
         let mut tx = [0u8; RAZER_REPORT_LEN + 1];
         tx[0] = 0x00; // Report ID
         tx[1..].copy_from_slice(&report);
 
-        debug!("RAZER TX cls=0x{:02x} cmd=0x{:02x}", command_class, command_id);
+        debug!(
+            "RAZER TX tid=0x{:02x} cls=0x{:02x} cmd=0x{:02x}",
+            tx_id, command_class, command_id
+        );
         self.device
             .send_feature_report(&tx)
             .map_err(|e| DeviceError::Io(format!("Razer send_feature_report failed: {e}")))?;
@@ -92,6 +96,20 @@ impl RazerHidDevice {
         let mut resp = [0u8; RAZER_REPORT_LEN];
         resp.copy_from_slice(&rx[1..1 + RAZER_REPORT_LEN]);
         Ok(resp)
+    }
+
+    pub fn send_command(
+        &self,
+        command_class: u8,
+        command_id: u8,
+        args: &[u8],
+    ) -> Result<[u8; RAZER_REPORT_LEN], DeviceError> {
+        let resp = self.send_with_tx_id(self.transaction_id, command_class, command_id, args)?;
+        // Status 0x02 = command succeeded; newer 2023+ Razer devices use transaction_id 0x3F
+        if resp[0] == 0x02 || self.transaction_id == 0x3F {
+            return Ok(resp);
+        }
+        self.send_with_tx_id(0x3F, command_class, command_id, args)
     }
 
     pub fn read_battery(&self) -> Option<(u8, bool)> {
@@ -133,19 +151,48 @@ impl RazerHidDevice {
         Ok(())
     }
 
-    /// Aplica efectos Chroma estándar usando Extended Matrix Effect (`class 0x0F, cmd 0x02`).
+    /// Applies Chroma RGB effects using Extended Matrix Effect (`class 0x0F, cmd 0x02`),
+    /// with automatic fallback to Backlight LED (`0x05`) and Standard Matrix (`class 0x03, cmd 0x0A`)
+    /// for older Razer hardware.
     pub fn set_chroma_effect(&self, effect: LightingEffect) -> Result<(), DeviceError> {
-        // varstore=0x01, led_id=0x00 (all/backlight)
-        let args: Vec<u8> = match effect {
-            LightingEffect::Off => vec![0x01, 0x00, 0x00, 0x00, 0x00, 0x00],
-            LightingEffect::Static(c) => vec![0x01, 0x00, 0x01, 0x00, 0x00, 0x01, c.r, c.g, c.b],
-            LightingEffect::Breathing { color, .. } | LightingEffect::DualPulse { color, .. } => {
-                vec![0x01, 0x00, 0x02, 0x01, 0x00, 0x01, color.r, color.g, color.b]
+        let build_ext = |led_id: u8| -> Vec<u8> {
+            match &effect {
+                LightingEffect::Off => vec![0x01, led_id, 0x00, 0x00, 0x00, 0x00],
+                LightingEffect::Static(c) => {
+                    vec![0x01, led_id, 0x01, 0x00, 0x00, 0x01, c.r, c.g, c.b]
+                }
+                LightingEffect::Breathing { color, .. }
+                | LightingEffect::DualPulse { color, .. } => {
+                    vec![0x01, led_id, 0x02, 0x01, 0x00, 0x01, color.r, color.g, color.b]
+                }
+                LightingEffect::ColorCycle { .. } => vec![0x01, led_id, 0x03, 0x00, 0x00, 0x00],
+                LightingEffect::RainbowWave { .. } => vec![0x01, led_id, 0x04, 0x01, 0x28, 0x00],
             }
-            LightingEffect::ColorCycle { .. } => vec![0x01, 0x00, 0x03, 0x00, 0x00, 0x00],
-            LightingEffect::RainbowWave { .. } => vec![0x01, 0x00, 0x04, 0x01, 0x28, 0x00],
         };
-        let _ = self.send_command(0x0F, 0x02, &args)?;
+
+        // 1. Extended Matrix on LED 0x00 (all zones)
+        if let Ok(resp) = self.send_command(0x0F, 0x02, &build_ext(0x00)) {
+            if resp[0] == 0x02 {
+                return Ok(());
+            }
+        }
+        // 2. Extended Matrix on LED 0x05 (backlight)
+        if let Ok(resp) = self.send_command(0x0F, 0x02, &build_ext(0x05)) {
+            if resp[0] == 0x02 {
+                return Ok(());
+            }
+        }
+        // 3. Fallback: Standard Matrix Effect (class 0x03, cmd 0x0A)
+        let std_args: Vec<u8> = match &effect {
+            LightingEffect::Off => vec![0x00],
+            LightingEffect::Static(c) => vec![0x06, c.r, c.g, c.b],
+            LightingEffect::Breathing { color, .. } | LightingEffect::DualPulse { color, .. } => {
+                vec![0x03, 0x01, color.r, color.g, color.b]
+            }
+            LightingEffect::ColorCycle { .. } => vec![0x04],
+            LightingEffect::RainbowWave { .. } => vec![0x01, 0x01],
+        };
+        let _ = self.send_command(0x03, 0x0A, &std_args)?;
         Ok(())
     }
 

@@ -1,8 +1,38 @@
-# Changelog
+<p align="center">
+  <a href="README.md"><img src="packaging/icon.png" alt="L-Hub" width="56" /></a>
+</p>
 
-All notable changes to **L-Hub** will be documented in this file.
+<h1 align="center">L-Hub — Changelog</h1>
+
+<p align="center">
+  All notable changes to <strong>L-Hub</strong> will be documented in this file.
+</p>
+
+<p align="center">
+  <a href="README.md">README</a> ·
+  <a href="SUPPORTED_DEVICES.md">Supported Devices</a> ·
+  <a href="docs/ARCHITECTURE.md">Technical Docs</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+---
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.3] - 2026-12-21
+
+### Added
+- **Universal Software Macro Engine (`l-hub-macros` · `evdev` + `uinput`):** Create, toggle, and run multi-step keyboard/mouse macros (key taps, shortcuts, media controls, clicks, delays, Once/WhileHeld/Toggle modes, and `Esc` emergency kill-switch) on any USB or Bluetooth mouse/keyboard across Wayland and X11.
+- **In-Device Buttons & Keys Remapper:** Added a **Buttons** tab to all mice and a **Keys & Macros** tab to all keyboards with automatic `evdev` trigger detection and per-button dropdowns (shortcuts, media controls, or custom macros).
+- **Office, Bluetooth & Unifying/Nano Support (`udev` + Catalog):** Added `KERNELS=="0005:*"` Bluetooth HID `udev` rules for Logitech, ASUS, Corsair, and Razer, verified support for **Logitech M590 (`046d:b01b`)** and **M280 (`046d:4057`)**, added the full Logitech office lineup (**MX Master 2S/3/3S, MX Anywhere 3/3S, MX Vertical, Lift, ERGO M575/MX Ergo, Signature M650/M750, M720, M705, Pebble M350/M350s, M510, M325**, and wireless/Bluetooth keyboards **MK270/K270, K400+, K780, K380/K380s, MX Keys/S/Mini, MX Mechanical/Mini, ERGO K860, Signature K650**), and added Linux `hid-logitech-hidpp` `sysfs` online/battery detection so powered-off paired devices are hidden.
+- **Capability-Aware Device Views:** Added `supports_dpi`, `supports_polling_rate`, `supports_rgb`, and `has_side_buttons` flags to `.toml` device definitions so non-RGB/office mice and keyboards hide unsupported gaming controls cleanly and open straight into **Buttons** / **Keys & Macros**.
+- **Read-Only Hardware Probes (`l-hub-cli`):** Added `l-hub-cli mouse buttons` (`0x12 0x05`) and `l-hub-cli keyboard keys-probe` for safe hardware button/key table inspection.
+- **Expanded Razer Catalog & Chroma Protocol Fallback (`driver-razer`):** Added verified PIDs for DeathAdder Essential / V2 Mini / V3 Pro Wireless, Viper Mini / 8KHz / V3 HyperSpeed, Basilisk V2 / V3 X HyperSpeed, Cobra / Cobra Pro, Orochi V2, Naga X / Pro / V2 Pro / V2 HyperSpeed, BlackWidow V3 Mini / V4 Pro / V4 75%, Huntsman V3 Pro / TKL / Mini, Ornata V3, and DeathStalker V2 / Pro / TKL, plus automatic `0x1F`/`0x3F` transaction ID and Extended/Standard Matrix RGB fallbacks.
+- **Packaging (`uinput`, `curl`, `libnotify`):** Added automatic `uinput` kernel module loading, `udev` permissions, and `curl`/`libnotify` runtime dependencies to `.deb` and `.rpm` packages so macros, auto-updates, and low-battery alerts work out of the box.
+
+### Changed
+- **Instant Navigation & Faster HID++ Polling:** Removed blocking `scan_devices()` calls on returning to Home and skipped unnecessary HID++ feature timeouts when `sysfs` already reports battery state or when a device lacks DPI/polling hardware, making opening device cards and navigating back instantaneous.
+- **Wider 3-Column Window Layout:** Increased the default window size to `1280×760` and minimum size to `1220×720` so 3 device cards always fit comfortably in a single row.
 
 ## [0.2.2] - 2026-12-21
 

@@ -7,29 +7,37 @@
 #   sudo cp rules/70-peripherals.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
 
-# ASUS (0b05) - Periféricos ROG (Gladius III Wireless, etc.)
+# ASUS (0b05) - ROG peripherals (USB + Bluetooth)
 KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0005:0B05:*", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="0b05", MODE="0660", TAG+="uaccess"
 
-# Logitech (046d) - G PRO, DAC USB, futuros dispositivos HID++
+# Logitech (046d) - G PRO, DAC USB, HID++ mice (USB + Bluetooth)
 KERNEL=="hidraw*", ATTRS{idVendor}=="046d", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0005:046D:*", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", MODE="0660", TAG+="uaccess"
 
 # Blue Microphones (b58e) - Blue Yeti
 KERNEL=="hidraw*", ATTRS{idVendor}=="b58e", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="b58e", MODE="0660", TAG+="uaccess"
 
-# Corsair (1b1c) - Teclados y periféricos Bragi (K70 RGB TKL, etc.)
+# Corsair (1b1c) - Bragi keyboards & peripherals (USB + Bluetooth)
 KERNEL=="hidraw*", ATTRS{idVendor}=="1b1c", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0005:1B1C:*", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1b1c", MODE="0660", TAG+="uaccess"
 
-# NZXT (1e71) - Controladores RGB / Smart Device de gabinete
+# NZXT (1e71) - RGB / Smart Device controllers
 KERNEL=="hidraw*", ATTRS{idVendor}=="1e71", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1e71", MODE="0660", TAG+="uaccess"
 
-# SMBus / I2C - Memorias RAM RGB (G.Skill Trident Z / ENE DRAM)
+# SMBus / I2C - RGB RAM modules (ENE DRAM)
 KERNEL=="i2c-[0-9]*", MODE="0660", TAG+="uaccess"
 
-# Razer (1532) - Soporte futuro
+# Razer (1532) - Mice & keyboards (USB + Bluetooth)
 KERNEL=="hidraw*", ATTRS{idVendor}=="1532", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="0005:1532:*", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1532", MODE="0660", TAG+="uaccess"
+
+# Virtual input (uinput) & input events for universal software macros
+KERNEL=="uinput", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", MODE="0660", TAG+="uaccess"

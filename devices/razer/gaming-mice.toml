@@ -1,13 +1,32 @@
-name = "Razer Gaming Mice (DeathAdder / Viper / Basilisk)"
+name = "Razer Gaming Mice (DeathAdder / Viper / Basilisk / Naga / Cobra / Orochi)"
 brand = "Razer"
 kind = "Mouse"
 protocol = "razer_hid"
 status = "experimental"
+supports_dpi = true
+supports_polling_rate = true
+supports_rgb = true
+has_side_buttons = true
 
-# DeathAdder V2 / V2 Pro / V3 / V3 Pro
+# DeathAdder Essential / V2 / V2 Mini / V2 Pro / V3 / V3 Pro
+[[usb]]
+vid = 0x1532
+pid = 0x006e
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0098
+connection = "Wired"
+
 [[usb]]
 vid = 0x1532
 pid = 0x0084
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x008c
 connection = "Wired"
 
 [[usb]]
@@ -30,7 +49,22 @@ vid = 0x1532
 pid = 0x00b7
 connection = "WirelessDongle"
 
-# Viper Ultimate / V2 Pro / V3 Pro
+[[usb]]
+vid = 0x1532
+pid = 0x00c2
+connection = "WirelessDongle"
+
+# Viper Mini / 8KHz / Ultimate / V2 Pro / V3 HyperSpeed / V3 Pro
+[[usb]]
+vid = 0x1532
+pid = 0x008a
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0091
+connection = "Wired"
+
 [[usb]]
 vid = 0x1532
 pid = 0x007a
@@ -53,6 +87,11 @@ connection = "WirelessDongle"
 
 [[usb]]
 vid = 0x1532
+pid = 0x00b8
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
 pid = 0x00c0
 connection = "Wired"
 
@@ -61,7 +100,12 @@ vid = 0x1532
 pid = 0x00c1
 connection = "WirelessDongle"
 
-# Basilisk V3 / V3 Pro
+# Basilisk V2 / V3 / V3 Pro / V3 X HyperSpeed
+[[usb]]
+vid = 0x1532
+pid = 0x0085
+connection = "Wired"
+
 [[usb]]
 vid = 0x1532
 pid = 0x0099
@@ -75,4 +119,61 @@ connection = "Wired"
 [[usb]]
 vid = 0x1532
 pid = 0x00ab
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00b9
+connection = "WirelessDongle"
+
+# Cobra / Cobra Pro & Orochi V2
+[[usb]]
+vid = 0x1532
+pid = 0x00a3
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00af
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00b0
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0094
+connection = "WirelessDongle"
+
+# Naga X / Naga Pro / Naga V2 Pro / Naga V2 HyperSpeed
+[[usb]]
+vid = 0x1532
+pid = 0x0096
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x008f
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x0090
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00a7
+connection = "Wired"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00a8
+connection = "WirelessDongle"
+
+[[usb]]
+vid = 0x1532
+pid = 0x00b4
 connection = "WirelessDongle"

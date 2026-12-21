@@ -303,6 +303,25 @@ impl AsusRogMouse {
         Ok((stages, polling_rate_hz, resp))
     }
 
+    /// Reads the raw on-board button mapping table (`0x12 0x05`, read-only).
+    pub fn read_button_map_raw(&self) -> Result<Vec<u8>, DeviceError> {
+        self.send_command(&[0x12, 0x05])
+    }
+
+    /// Parses `(slot_index, action_code, action_type)` tuples from a `0x12 0x05` response.
+    pub fn parse_button_map(resp: &[u8]) -> Vec<(usize, u8, u8)> {
+        let aligned = Self::align_response(resp, 0x12, 0x05);
+        let mut out = Vec::new();
+        if aligned.len() < 6 {
+            return out;
+        }
+        // Each button slot uses 2 bytes (action_code, action_type) starting at offset 4
+        for (slot, chunk) in aligned[4..].chunks_exact(2).take(16).enumerate() {
+            out.push((slot, chunk[0], chunk[1]));
+        }
+        out
+    }
+
     /// Escribe un color fijo en RAM volátil (sin `commit` a flash) para animaciones seguras por software.
     pub fn set_zone_static_volatile(
         &self,

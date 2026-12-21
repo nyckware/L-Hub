@@ -1,5 +1,6 @@
 pub mod catalog;
 pub mod i18n;
+pub mod macros;
 pub mod profiles;
 pub mod settings;
 

@@ -1,0 +1,40 @@
+name = "Logitech Pebble / Compact Office Mice"
+brand = "Logitech"
+kind = "Mouse"
+protocol = "logitech_hidpp"
+status = "community"
+supports_dpi = false
+supports_polling_rate = false
+supports_rgb = false
+has_side_buttons = false
+
+# Logitech Pebble M350 / Pebble 2 M350s (Nano & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x4080
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb021
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0xb036
+connection = "Bluetooth"
+
+# Logitech M510 Wireless Mouse (Unifying)
+[[usb]]
+vid = 0x046d
+pid = 0x4051
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+# Logitech M325 / M317 Wireless Mouse (Unifying)
+[[usb]]
+vid = 0x046d
+pid = 0x400a
+connection = "WirelessDongle"
+usage_page = 0xff00

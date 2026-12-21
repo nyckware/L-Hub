@@ -112,6 +112,8 @@ enum MouseAction {
     },
     /// Send safe read-only probe commands (0x12 0x00..0x0F) to inspect the protocol
     Probe,
+    /// Read the current on-board button mapping table (0x12 0x05, read-only)
+    Buttons,
     /// Query battery level and charging status only
     Battery {
         #[arg(long)]
@@ -157,6 +159,8 @@ enum KeyboardAction {
     Info,
     /// Read raw read-only Bragi properties (0x01, 0x02, 0x03, 0x13)
     Probe,
+    /// Safely probe read-only Bragi keymap/macro resources
+    KeysProbe,
     /// Set overall keyboard brightness (0..100)
     Brightness { percent: u8 },
     /// Set AXON polling rate (125, 250, 500, 1000, 2000, 4000, or 8000 Hz)
@@ -423,6 +427,31 @@ fn run_keyboard(action: KeyboardAction) -> anyhow::Result<()> {
                 }
             }
         }
+        KeyboardAction::KeysProbe => {
+            println!(
+                "Probing read-only Bragi key/profile resources on {} ({}B):",
+                kb.identity().name,
+                kb.packet_size()
+            );
+            for (label, res_id) in [
+                ("LightingPlanar", 0x0001u16),
+                ("KeyMap/Profile?", 0x0002u16),
+                ("Res 0x000F", 0x000fu16),
+                ("Res 0x0010", 0x0010u16),
+                ("Res 0x0016", 0x0016u16),
+                ("Res 0x0017", 0x0017u16),
+                ("Res 0x0018", 0x0018u16),
+                ("Res 0x0022", 0x0022u16),
+            ] {
+                match kb.probe_resource_read(res_id) {
+                    Ok(data) => {
+                        let len = data.len().min(20);
+                        println!("  0x{res_id:04x} ({label:<15}) -> {:02x?}", &data[..len]);
+                    }
+                    Err(e) => println!("  0x{res_id:04x} ({label:<15}) -> {e}"),
+                }
+            }
+        }
         KeyboardAction::Brightness { percent } => {
             kb.set_brightness(percent)?;
             println!("Brillo ajustado a {}% en {}", percent.min(100), kb.identity().name);
@@ -541,6 +570,17 @@ fn run_mouse(action: MouseAction) -> anyhow::Result<()> {
                         println!("  0x12 0x{sub:02x} -> ERR: {e}");
                     }
                 }
+            }
+        }
+        MouseAction::Buttons => {
+            let raw = mouse.read_button_map_raw()?;
+            println!(
+                "On-board button map (0x12 0x05) for {}:",
+                mouse.identity().name
+            );
+            println!("  RAW (first 36B): {:02x?}", &raw[..raw.len().min(36)]);
+            for (slot, code, kind) in AsusRogMouse::parse_button_map(&raw) {
+                println!("  slot {:>2}: code=0x{:02x}  type=0x{:02x}", slot, code, kind);
             }
         }
         MouseAction::Battery { raw } => {

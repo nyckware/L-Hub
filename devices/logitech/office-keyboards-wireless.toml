@@ -1,0 +1,103 @@
+name = "Logitech Wireless & Bluetooth Keyboards (HID++ 2.0)"
+brand = "Logitech"
+kind = "Keyboard"
+protocol = "logitech_hidpp"
+status = "community"
+supports_dpi = false
+supports_polling_rate = false
+supports_rgb = false
+has_side_buttons = false
+
+# Logitech MK270 / K270 Wireless Keyboard (Nano / Unifying)
+[[usb]]
+vid = 0x046d
+pid = 0x4023
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0x4003
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+# Logitech K400 Plus Wireless Touch Keyboard (Unifying)
+[[usb]]
+vid = 0x046d
+pid = 0x404d
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+# Logitech K780 Multi-Device Wireless Keyboard (Unifying & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x405b
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb33b
+connection = "Bluetooth"
+
+# Logitech K380 / Pebble Keys 2 K380s (Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0xb342
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0xb37c
+connection = "Bluetooth"
+
+# Logitech MX Keys / MX Keys S / MX Keys Mini (Unifying, Bolt & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x408a
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb35b
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0xb378
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0xb369
+connection = "Bluetooth"
+
+# Logitech MX Mechanical / MX Mechanical Mini (Bolt & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0xb366
+connection = "Bluetooth"
+
+[[usb]]
+vid = 0x046d
+pid = 0xb367
+connection = "Bluetooth"
+
+# Logitech ERGO K860 Split Ergonomic Keyboard (Unifying & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0x4088
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0xb359
+connection = "Bluetooth"
+
+# Logitech Signature K650 Comfort Keyboard (Bolt & Bluetooth)
+[[usb]]
+vid = 0x046d
+pid = 0xb36c
+connection = "Bluetooth"

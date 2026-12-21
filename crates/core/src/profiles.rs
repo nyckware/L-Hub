@@ -271,6 +271,7 @@ mod tests {
                 mic_gain_percent: Some(80),
                 mic_muted: Some(false),
                 agc_enabled: Some(false),
+                ..Default::default()
             },
         );
 

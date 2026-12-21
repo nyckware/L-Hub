@@ -27,6 +27,7 @@ const CMD_GET_PROPERTY: u8 = 0x02;
 const CMD_CLOSE_HANDLE: u8 = 0x05;
 const CMD_WRITE_DATA: u8 = 0x06;
 const CMD_WRITE_CONTINUE: u8 = 0x07;
+const CMD_READ_DATA: u8 = 0x08;
 const CMD_OPEN_HANDLE: u8 = 0x0d;
 
 pub const PROP_POLLING_RATE: u8 = 0x01;
@@ -255,6 +256,25 @@ impl CorsairBragiKeyboard {
         let [lo, hi] = value.to_le_bytes();
         let _ = self.send_bragi(&[CMD_SET_PROPERTY, prop_id, 0x00, lo, hi])?;
         Ok(())
+    }
+
+    /// Safely opens a Bragi resource handle (read-only), reads the first chunk, and closes the handle.
+    pub fn probe_resource_read(&self, resource_id: u16) -> Result<Vec<u8>, DeviceError> {
+        let [lo, hi] = resource_id.to_le_bytes();
+        let handle = 0x02u8;
+        let _ = self.send_bragi(&[CMD_CLOSE_HANDLE, 0x01, handle]);
+        let open_resp = self.send_bragi(&[CMD_OPEN_HANDLE, handle, lo, hi])?;
+        // Bragi status byte is at offset 2 (0x00 = OK)
+        if open_resp.len() >= 3 && open_resp[2] != 0x00 {
+            let _ = self.send_bragi(&[CMD_CLOSE_HANDLE, 0x01, handle]);
+            return Err(DeviceError::Protocol(format!(
+                "resource 0x{resource_id:04x} open status=0x{:02x}",
+                open_resp[2]
+            )));
+        }
+        let read_res = self.send_bragi(&[CMD_READ_DATA, handle]);
+        let _ = self.send_bragi(&[CMD_CLOSE_HANDLE, 0x01, handle]);
+        read_res
     }
 
     pub fn get_brightness(&self) -> Result<u8, DeviceError> {

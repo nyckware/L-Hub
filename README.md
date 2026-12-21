@@ -1,112 +1,90 @@
 <p align="center">
-  <img src="packaging/icon.png" alt="L-Hub Logo" width="112" />
+  <img src="packaging/icon.png" alt="L-Hub" width="88" />
 </p>
 
 <h1 align="center">L-Hub</h1>
 
 <p align="center">
-  <strong>A 100% native Rust hub for gaming peripherals and RGB hardware on Linux.</strong>
+  <strong>Unified peripheral &amp; RGB control hub for Linux, written in Rust.</strong><br />
+  Free and open source. Native Wayland &amp; X11.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0891b2?style=flat-square&labelColor=1e293b" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Wayland%20%C2%B7%20X11-0891b2?style=flat-square&labelColor=1e293b" alt="Platform Linux" />
+  <img src="https://img.shields.io/badge/Rust-2024-0891b2?style=flat-square&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 2024" />
+  <img src="https://img.shields.io/badge/UI-iced-0891b2?style=flat-square&labelColor=1e293b" alt="iced UI" />
+  <a href="https://github.com/nyckware/L-Hub/releases"><img src="https://img.shields.io/github/v/release/nyckware/L-Hub?style=flat-square&label=release&color=0891b2&labelColor=1e293b" alt="Latest Release" /></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
+  <a href="SUPPORTED_DEVICES.md">Supported Devices</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/ARCHITECTURE.md">Technical Docs</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 ---
 
-## Overview
+## What is L-Hub?
 
-**L-Hub** unifies configuration for gaming peripherals and PC RGB hardware on Linux in a single fast, low-footprint native application—aiming to bring together the core features of Windows-only vendor suites (Logitech G HUB, ASUS Armoury Crate / Aura, Corsair iCUE, NZXT CAM, and Razer Synapse) under one clean interface.
+**L-Hub** brings together the controls you normally need multiple Windows-only apps for—mice, keyboards, headsets, microphones, PC RGB, and cooling—into **one fast, lightweight native Linux app**.
 
-## Highlights
+Built from the ground up in Rust with a clean dark interface, L-Hub starts in milliseconds, uses minimal memory, and stays out of your way in the system tray.
 
-- **100% Native Rust GUI (`iced`):** GPU-accelerated, Wayland & X11 native, tiny memory footprint, with original transparent device renders embedded directly into the binary.
-- **Unified RGB Engine:** Shared effects across compatible brands (`Static`, `Breathing`, `Color Cycle`, `Rainbow Wave`, `Dual Pulse`, `Off`) with adjustable speed.
-- **Persistent Profiles & On-Board Memory Mode:** Automatically saves device settings to `~/.config/l-hub/profiles/default.toml` and restores them on startup—with a per-device **On-Board Memory Mode** toggle so L-Hub never overwrites devices you prefer to keep on internal memory.
-- **Data-Driven Device Catalog (`devices/`):** Adding a new peripheral using an existing protocol requires only a small `.toml` file (plus user overrides in `~/.config/l-hub/devices/`).
-- **Community Localization (`locales/`):** Switch languages live in **Settings** (`es`, `en`, and community `.toml` packs).
-- **Built-in Settings:** XDG autostart (including `--minimized`), experimental device toggle, and GitHub Releases update checker.
-- **Privacy-Safe Diagnostics (`l-hub-cli report`):** One-command anonymized Markdown hardware report (strips serial numbers and hostnames) for easy GitHub issue submissions.
+---
 
-## Supported Hardware & Protocols
+## Features
 
-| Brand | Protocol Family | Capabilities | Status |
-| :--- | :--- | :--- | :--- |
-| **ASUS ROG (Mice)** | `asus_rog_hid` (`0xff01`) | Battery + voltage, 4 DPI stages, polling rate (125–1000 Hz), Aura RGB zones | Verified (Gladius III Wireless) + 20+ experimental |
-| **ASUS Aura (Motherboards)** | `asus_aura_mobo` (`0xEC`) | Onboard & RGB/ARGB header effects + Direct mode | Verified (`0b05:1939`) + sibling Aura PIDs |
-| **Corsair (Keyboards)** | `corsair_bragi` (`0xff42`) | Brightness, AXON polling rate (up to 8000 Hz), Hardware/Software mode, real-time RGB | Verified (K70 RGB TKL) + 10+ experimental |
-| **NZXT (Case Controllers)** | `nzxt_hue2` (`0xff00`) | RGB1 / RGB2 / Both channels, hardware & Direct GRB effects | Verified (Smart Device V2) + Hue 2 family |
-| **Logitech G / Blue (Audio)** | `logitech_alsa_audio` | Playback volume, mic gain, independent mutes, Auto Gain Control | Verified (G PRO X DAC, Blue Yeti Nano) + G733/G535/G435 |
-| **Logitech G (Mice)** | `logitech_hidpp` (HID++ 2.0) | Battery, DPI, polling rate, RGB effects | Experimental (G Pro, Superlight, G502, G305, etc.) |
-| **Razer (Mice & Keyboards)** | `razer_hid` (90-byte) | Battery, DPI, polling rate, Chroma Extended Matrix RGB | Experimental (DeathAdder, Viper, Basilisk, BlackWidow, Huntsman) |
-| **G.Skill Trident Z (RAM)** | `ene_smbus_ram` (I2C/SMBus) | Safe signature-verified ENE DRAM RGB effects | Community (`/dev/i2c-*`) |
+- **Mice & Keyboards (Gaming & Office)** — Configure DPI stages, polling rates, brightness, wireless battery telemetry, and per-zone lighting on supported gaming and office peripherals (USB, 2.4 GHz receivers, and Bluetooth).
+- **Universal Macros & Button Remapping** — Assign shortcuts, media controls, or multi-step macros to mouse buttons and keyboard keys on **any** USB or Bluetooth mouse/keyboard across Wayland and X11, with an instant `Esc` kill-switch.
+- **Unified RGB Sync & PC Cooling** — Synchronize lighting effects (`Static`, `Breathing`, `Color Cycle`, `Rainbow Wave`, `Dual Pulse`, `Off`) across your mouse, keyboard, motherboard, case, and RAM in one click, plus live fan RPM and speed control.
+- **Headset Equalizer & Audio DSP** — Real-time 5-band graphic equalizer (`60 Hz – 14 kHz`), 5 presets, **Bass Boost**, **Virtual Spatial Audio**, volume, mic gain, mute toggles, and Auto Gain Control via native PipeWire DSP.
+- **Multi-Profiles & On-Board Memory Mode** — Switch between `Desktop`, `Gaming`, `Night`, or up to 5 custom profiles—while respecting a per-device **On-Board Memory Mode** switch so L-Hub never overwrites hardware profiles you prefer to keep untouched.
+- **Native Linux Experience** — Automatic USB/Bluetooth hot-plug detection, low-battery desktop notifications, system tray minimization, start-with-system option, multi-language UI (`en` / `es`), and built-in one-click updates.
 
-See the full list of supported brands, models, and USB IDs in [SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md).
+---
 
-## Installation
+## Install
 
-### Prebuilt Packages (`.deb` / `.rpm`)
-
-Download the latest `.deb` (Ubuntu/Debian/Mint) or `.rpm` (Fedora/openSUSE) from **GitHub Releases**:
+Download the latest `.deb` or `.rpm` package from **[Releases](https://github.com/nyckware/L-Hub/releases)**:
 
 ```bash
-# Fedora / RPM
+# Fedora / openSUSE / RPM
 sudo dnf install ./l-hub-*.rpm
 
-# Ubuntu / Debian
+# Ubuntu / Debian / Mint / Zorin OS
 sudo apt install ./l-hub_*.deb
 ```
 
-Packages automatically install `l-hub`, `l-hub-cli`, `udev` rules (`70-l-hub.rules`), `i2c-dev` auto-loading, and the desktop launcher—no manual terminal steps required.
+Packages automatically configure device permissions (`udev`), kernel modules (`i2c-dev`, `uinput`), and the desktop launcher—just install and open **L-Hub**.
 
-### Build from Source
+> Want to compile from source or inspect the CLI and protocols? See **[Technical Docs (ARCHITECTURE.md)](docs/ARCHITECTURE.md)**.
 
-Install native system libraries first:
+---
 
-```bash
-# Fedora
-sudo dnf install hidapi-devel systemd-devel alsa-lib-devel pkg-config gcc
+## Supported Brands
 
-# Ubuntu / Debian
-sudo apt install libhidapi-dev libudev-dev libasound2-dev pkg-config build-essential
+L-Hub is under active development and continuously expanding support across:
 
-# Arch Linux
-sudo pacman -S hidapi systemd-libs alsa-lib pkgconf base-devel
-```
+| Brand | Devices |
+| :--- | :--- |
+| **ASUS / ROG** | ROG wireless & wired mice, Aura Sync motherboards |
+| **Logitech / Logitech G** | Gaming mice, MX/M-series & ergonomic office mice, wireless/Bluetooth keyboards, USB headsets |
+| **Corsair** | Bragi mechanical keyboards |
+| **Razer** | DeathAdder, Viper, Basilisk, Cobra, Orochi, Naga mice; BlackWidow, Huntsman, Ornata, DeathStalker keyboards |
+| **NZXT** | Smart Device V2 & Hue 2 RGB / fan controllers |
+| **Blue** | Yeti / Yeti Nano / Yeti X USB microphones |
+| **G.Skill** | Trident Z RGB memory |
 
-Then install udev rules, build, and launch:
+See the complete list of verified, community, and experimental models in **[SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md)**.
 
-```bash
-sudo cp rules/70-peripherals.rules /etc/udev/rules.d/
-sudo cp packaging/l-hub.conf /etc/modules-load.d/
-sudo modprobe i2c-dev
-sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw --subsystem-match=i2c-dev
+---
 
-cargo build --release --workspace
-./target/release/l-hub
-```
+## Contributing & License
 
-## CLI Usage (`l-hub-cli`)
+Contributions—new device `.toml` definitions, translations, bug reports, or code—are always welcome. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started.
 
-```bash
-# Scan connected HID peripherals and ALSA audio cards
-l-hub-cli scan
-
-# Generate an anonymized Markdown diagnostic report for GitHub Issues
-l-hub-cli report --all
-
-# Reapply saved profile (~/.config/l-hub/profiles/default.toml)
-l-hub-cli apply
-
-# Direct device control examples
-l-hub-cli mouse info --raw
-l-hub-cli keyboard effect wave --speed 3
-l-hub-cli mobo static --color 22D3EE
-l-hub-cli case static --zone rgb1 --color 22D3EE
-l-hub-cli ram scan
-l-hub-cli audio status
-```
-
-## Contributing
-
-Contributions are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for how to add new devices via `.toml`, translate L-Hub into your language, or submit hardware reports.
-
-## License
-
-Licensed under the [MIT License](LICENSE).
+L-Hub is open-source software licensed under the **[MIT License](LICENSE)**.

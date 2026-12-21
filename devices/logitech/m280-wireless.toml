@@ -1,0 +1,28 @@
+name = "Logitech M280 / M320 Wireless Mouse"
+brand = "Logitech"
+kind = "Mouse"
+protocol = "logitech_hidpp"
+status = "verified"
+supports_dpi = false
+supports_polling_rate = false
+supports_rgb = false
+has_side_buttons = false
+
+# M280 / M320 / M275 (Nano / Unifying WPIDs)
+[[usb]]
+vid = 0x046d
+pid = 0x4057
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0x4038
+connection = "WirelessDongle"
+usage_page = 0xff00
+
+[[usb]]
+vid = 0x046d
+pid = 0x4055
+connection = "WirelessDongle"
+usage_page = 0xff00
