@@ -54,7 +54,7 @@
 | :--- | :--- | :--- | :--- |
 | Logitech M590 Multi-Device Silent | `046d:b01b` | Bluetooth | Verified |
 | Logitech M280 / M320 / M330 Wireless Mouse | `046d:4057`, `046d:4038`, `046d:4055` | 2.4 GHz Nano / Unifying | Verified |
-| Logitech M185 / M220 Wireless Mouse | `046d:4091`, `046d:4054` | 2.4 GHz Nano / Unifying | Community |
+| Logitech M185 / M186 / M220 Wireless Mouse | `046d:4091`, `046d:4054` | 2.4 GHz Nano / Unifying | Community |
 | Logitech Pebble M350 / M350s / M510 / M325 | `046d:4080`, `046d:b021`, `046d:b036`, `046d:4051`, `046d:400a` | Nano / Unifying / Bluetooth | Community |
 | Logitech MX Master 2S / 3 / 3S | `046d:4069`, `046d:b019`, `046d:4082`, `046d:b023`, `046d:b034` | Unifying / Bolt / Bluetooth | Community |
 | Logitech MX Anywhere 3 / 3S | `046d:4090`, `046d:b025`, `046d:b037` | Unifying / Bolt / Bluetooth | Community |

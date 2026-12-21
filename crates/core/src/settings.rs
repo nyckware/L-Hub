@@ -17,6 +17,10 @@ pub struct AppSettings {
     #[serde(default = "default_true")]
     pub show_experimental: bool,
     #[serde(default = "default_true")]
+    pub show_offline_devices: bool,
+    #[serde(default)]
+    pub hide_donate_button: bool,
+    #[serde(default = "default_true")]
     pub restore_profiles_on_start: bool,
     #[serde(default = "default_profile")]
     pub active_profile: String,
@@ -50,6 +54,8 @@ impl Default for AppSettings {
             start_minimized: false,
             minimize_to_tray: true,
             show_experimental: true,
+            show_offline_devices: true,
+            hide_donate_button: false,
             restore_profiles_on_start: true,
             active_profile: default_profile(),
             auto_check_updates: true,

@@ -1,4 +1,4 @@
-name = "Logitech M185 / M220 Wireless Mouse"
+name = "Logitech M185 / M186 / M220 Wireless Mouse"
 brand = "Logitech"
 kind = "Mouse"
 protocol = "logitech_hidpp"

@@ -152,6 +152,32 @@ pub fn device_card_btn(_theme: &Theme, status: button::Status) -> button::Style 
     }
 }
 
+pub fn device_card_offline_btn(_theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(Color::from_rgba(0.055, 0.068, 0.098, 0.72))),
+        text_color: TEXT_MUTED,
+        border: Border {
+            color: Color::from_rgba(1.0, 1.0, 1.0, 0.045),
+            width: 1.0,
+            radius: 20.0.into(),
+        },
+        shadow: Shadow::default(),
+    }
+}
+
+pub fn offline_pill_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color::from_rgba(0.58, 0.64, 0.72, 0.14))),
+        border: Border {
+            color: Color::from_rgba(0.58, 0.64, 0.72, 0.30),
+            width: 1.0,
+            radius: 999.0.into(),
+        },
+        text_color: Some(TEXT_MUTED),
+        ..Default::default()
+    }
+}
+
 pub fn primary_btn(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => Color::from_rgb(0.30, 0.88, 0.96),

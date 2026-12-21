@@ -347,6 +347,7 @@ enum Message {
     ToggleStartMinimized,
     ToggleMinimizeToTray,
     ToggleShowExperimental,
+    ToggleShowOfflineDevices,
     ToggleRestoreProfiles,
     ReapplyProfileNow,
     ToggleDeviceOnboard(UiDeviceKind),
@@ -359,6 +360,9 @@ enum Message {
     ExportDiagnostic,
     SendReport,
     OpenSupportedDevices,
+    OpenDonateKofi,
+    OpenDonateSponsors,
+    DismissDonateButton,
     DismissError,
     WindowCloseRequested(iced::window::Id),
     DragWindow,
@@ -750,6 +754,12 @@ impl App {
                     Message::LowBatteryAlert { device, percent }
                 }
             }),
+            iced::event::listen_with(|event, _status, _window| match event {
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Back,
+                )) => Some(Message::GoHome),
+                _ => None,
+            }),
         ];
 
         if needs_anim {
@@ -880,6 +890,13 @@ impl App {
                 self.settings.show_experimental = !self.settings.show_experimental;
                 match self.settings.save() {
                     Ok(()) => self.set_ok("Filtro de dispositivos experimentales actualizado"),
+                    Err(e) => self.set_err(format!("Error guardando configuración: {e}")),
+                }
+            }
+            Message::ToggleShowOfflineDevices => {
+                self.settings.show_offline_devices = !self.settings.show_offline_devices;
+                match self.settings.save() {
+                    Ok(()) => self.set_ok("Preferencia de dispositivos desconectados guardada"),
                     Err(e) => self.set_err(format!("Error guardando configuración: {e}")),
                 }
             }
@@ -1028,6 +1045,20 @@ impl App {
                     self.set_err(e);
                 }
             }
+            Message::OpenDonateKofi => {
+                if let Err(e) = open_external_url("https://ko-fi.com/nyckware") {
+                    self.set_err(e);
+                }
+            }
+            Message::OpenDonateSponsors => {
+                if let Err(e) = open_external_url("https://github.com/sponsors/nyckware") {
+                    self.set_err(e);
+                }
+            }
+            Message::DismissDonateButton => {
+                self.settings.hide_donate_button = true;
+                let _ = self.settings.save();
+            }
             Message::DismissError => {
                 self.status_is_error = false;
                 self.toast_until = None;
@@ -1101,6 +1132,9 @@ impl App {
                 self.show_rgb_sync = false;
                 self.show_macros = false;
                 if let Some(dev) = self.devices.get(idx).cloned() {
+                    if !dev.is_online {
+                        return iced::Task::none();
+                    }
                     let kind = dev.kind;
                     let filter = dev.filter_hint.clone();
                     let has_mouse_hw =
@@ -1150,10 +1184,15 @@ impl App {
                 }
             }
             Message::GoHome => {
-                self.selected = None;
-                self.show_settings = false;
-                self.show_rgb_sync = false;
-                self.show_macros = false;
+                if self.show_profiles_modal {
+                    self.show_profiles_modal = false;
+                    self.new_profile_name.clear();
+                } else {
+                    self.selected = None;
+                    self.show_settings = false;
+                    self.show_rgb_sync = false;
+                    self.show_macros = false;
+                }
             }
 
             // Mouse
@@ -1850,7 +1889,39 @@ impl App {
                 .padding([7, 14])
                 .style(theme::secondary_btn)
                 .on_press(Message::ScanDevices),
-            )
+            );
+
+        if !self.settings.hide_donate_button {
+            let heart_pink = Color::from_rgb(0.957, 0.35, 0.56);
+            right = right.push(
+                container(
+                    row![
+                        button(
+                            row![
+                                icons::render(icons::Icon::Heart, 13.0, heart_pink),
+                                text(self.i18n.t("donate_btn"))
+                                    .size(12)
+                                    .color(theme::TEXT_PRIMARY),
+                            ]
+                            .spacing(6)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([6, 10])
+                        .style(theme::win_ctrl_btn)
+                        .on_press(Message::OpenDonateKofi),
+                        button(icons::render(icons::Icon::Close, 10.0, theme::TEXT_MUTED))
+                            .padding([6, 7])
+                            .style(theme::win_ctrl_btn)
+                            .on_press(Message::DismissDonateButton),
+                    ]
+                    .spacing(0)
+                    .align_y(Alignment::Center),
+                )
+                .style(theme::card_style),
+            );
+        }
+
+        right = right
             .push(
                 button(
                     row![
@@ -1919,26 +1990,49 @@ impl App {
     }
 
     fn view_device_card<'a>(&'a self, idx: usize, dev: &'a DetectedDevice) -> Element<'a, Message> {
-        let badge_right: Element<'a, Message> = match dev.battery_percent {
-            Some(pct) => {
-                let mut r = row![text(format!("{pct}%")).size(12).color(theme::ACCENT_CYAN)]
-                    .spacing(4)
+        let online = dev.is_online;
+        let badge_right: Element<'a, Message> = if !online {
+            container(
+                text(self.i18n.t("device_offline"))
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+            )
+            .padding([4, 10])
+            .style(theme::offline_pill_style)
+            .into()
+        } else {
+            match dev.battery_percent {
+                Some(pct) => {
+                    let bat_color = if dev.charging {
+                        theme::ACCENT_GREEN
+                    } else if pct <= 15 {
+                        theme::ACCENT_RED
+                    } else {
+                        theme::ACCENT_CYAN
+                    };
+                    let mut r = row![
+                        icons::render(icons::Icon::Battery, 15.0, bat_color),
+                        text(format!("{pct}%")).size(12).color(bat_color),
+                    ]
+                    .spacing(5)
                     .align_y(Alignment::Center);
-                if dev.charging {
-                    r = r.push(icons::render(icons::Icon::Zap, 12.0, theme::ACCENT_CYAN));
+                    if dev.charging {
+                        r = r.push(icons::render(icons::Icon::Zap, 12.0, bat_color));
+                    }
+                    container(r).padding([4, 10]).style(theme::pill_style)
                 }
-                container(r).padding([4, 10]).style(theme::pill_style)
-            }
-            .into(),
-            None => text(dev.connection.as_str())
-                .size(12)
-                .color(theme::TEXT_MUTED)
                 .into(),
+                None => text(dev.connection.as_str())
+                    .size(12)
+                    .color(theme::TEXT_MUTED)
+                    .into(),
+            }
         };
 
         let art = container(
-            image(self.images.for_kind(dev.kind))
+            image(self.images.for_device(dev))
                 .content_fit(ContentFit::Contain)
+                .opacity(if online { 1.0 } else { 0.30 })
                 .width(Length::Fixed(210.0))
                 .height(Length::Fixed(210.0)),
         )
@@ -1958,15 +2052,29 @@ impl App {
             .align_y(Alignment::Center),
             art,
             column![
-                text(&dev.name).size(14).color(theme::TEXT_PRIMARY),
+                text(&dev.name).size(14).color(if online {
+                    theme::TEXT_PRIMARY
+                } else {
+                    theme::TEXT_MUTED
+                }),
                 row![
-                    text(&dev.connection).size(12).color(theme::TEXT_MUTED),
+                    text(if online {
+                        dev.connection.as_str()
+                    } else {
+                        self.i18n.t("device_offline")
+                    })
+                    .size(12)
+                    .color(theme::TEXT_MUTED),
                     horizontal_space(),
-                    text(dev.status.label()).size(10).color(match dev.status {
-                        peripherals_core::catalog::DeviceStatus::Verified => theme::ACCENT_GREEN,
-                        peripherals_core::catalog::DeviceStatus::Community => theme::ACCENT_CYAN,
-                        peripherals_core::catalog::DeviceStatus::Experimental => {
-                            Color::from_rgb(0.96, 0.72, 0.25)
+                    text(dev.status.label()).size(10).color(if !online {
+                        theme::TEXT_MUTED
+                    } else {
+                        match dev.status {
+                            peripherals_core::catalog::DeviceStatus::Verified => theme::ACCENT_GREEN,
+                            peripherals_core::catalog::DeviceStatus::Community => theme::ACCENT_CYAN,
+                            peripherals_core::catalog::DeviceStatus::Experimental => {
+                                Color::from_rgb(0.96, 0.72, 0.25)
+                            }
                         }
                     }),
                 ]
@@ -1978,18 +2086,27 @@ impl App {
         .width(Length::Fill)
         .height(Length::Fill);
 
-        button(card_content)
+        let card_btn = button(card_content)
             .width(Length::Fixed(290.0))
             .height(Length::Fixed(335.0))
             .padding(16)
-            .style(theme::device_card_btn)
-            .on_press(Message::SelectDevice(idx))
-            .into()
+            .style(if online {
+                theme::device_card_btn
+            } else {
+                theme::device_card_offline_btn
+            });
+
+        if online {
+            card_btn.on_press(Message::SelectDevice(idx)).into()
+        } else {
+            card_btn.into()
+        }
     }
 
     fn view_home(&self) -> Element<'_, Message> {
         let visible_device = |d: &&DetectedDevice| -> bool {
-            self.settings.show_experimental || d.status != DeviceStatus::Experimental
+            (self.settings.show_experimental || d.status != DeviceStatus::Experimental)
+                && (self.settings.show_offline_devices || d.is_online)
         };
 
         let count_for = |f: HomeFilter| -> usize {
@@ -2285,6 +2402,24 @@ impl App {
                 .align_y(Alignment::Center),
                 row![
                     column![
+                        text(self.i18n.t("settings_show_offline"))
+                            .size(13)
+                            .color(theme::TEXT_PRIMARY),
+                        text(self.i18n.t("settings_show_offline_desc"))
+                            .size(11)
+                            .color(theme::TEXT_MUTED),
+                    ]
+                    .spacing(3)
+                    .width(Length::Fill),
+                    toggle_btn(
+                        self.settings.show_offline_devices,
+                        Message::ToggleShowOfflineDevices
+                    ),
+                ]
+                .spacing(14)
+                .align_y(Alignment::Center),
+                row![
+                    column![
                         text(self.i18n.t("settings_restore_profiles"))
                             .size(13)
                             .color(theme::TEXT_PRIMARY),
@@ -2506,6 +2641,54 @@ impl App {
             .padding(20)
             .style(theme::card_style);
 
+        let heart_pink = Color::from_rgb(0.957, 0.35, 0.56);
+        let donate_card = container(
+            row![
+                icons::render(icons::Icon::Heart, 22.0, heart_pink),
+                column![
+                    text(self.i18n.t("settings_donate_title"))
+                        .size(15)
+                        .color(theme::TEXT_PRIMARY),
+                    text(self.i18n.t("settings_donate_desc"))
+                        .size(12)
+                        .color(theme::TEXT_MUTED),
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+                button(
+                    row![
+                        text(self.i18n.t("settings_donate_sponsors"))
+                            .size(12)
+                            .wrapping(text::Wrapping::None),
+                        icons::render(icons::Icon::ExternalLink, 13.0, theme::TEXT_PRIMARY),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([9, 14])
+                .style(theme::secondary_btn)
+                .on_press(Message::OpenDonateSponsors),
+                button(
+                    row![
+                        text(self.i18n.t("settings_donate_kofi"))
+                            .size(12)
+                            .wrapping(text::Wrapping::None),
+                        icons::render(icons::Icon::ExternalLink, 13.0, Color::from_rgb(0.04, 0.06, 0.09)),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([9, 16])
+                .style(theme::primary_btn)
+                .on_press(Message::OpenDonateKofi),
+            ]
+            .spacing(14)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding(20)
+        .style(theme::card_style);
+
         let about_card = container(
             column![
                 row![
@@ -2576,6 +2759,7 @@ impl App {
                 devices_card,
                 updates_card,
                 support_card,
+                donate_card,
                 about_card,
             ]
             .spacing(18)
@@ -2788,7 +2972,11 @@ impl App {
                     )
                     .view(),
                     container(
-                        image(self.images.for_kind(UiDeviceKind::Mouse))
+                        image(
+                            selected_mouse
+                                .map(|d| self.images.for_device(d))
+                                .unwrap_or_else(|| self.images.for_kind(UiDeviceKind::Mouse)),
+                        )
                             .content_fit(ContentFit::Contain)
                             .width(Length::Fixed(340.0))
                             .height(Length::Fixed(340.0)),
@@ -3555,7 +3743,7 @@ impl App {
                 )
                 .view(),
                 container(
-                    image(self.images.for_kind(UiDeviceKind::Keyboard))
+                    image(self.images.for_device(dev))
                         .content_fit(ContentFit::Contain)
                         .width(Length::Fixed(390.0))
                         .height(Length::Fixed(340.0)),
@@ -3570,7 +3758,7 @@ impl App {
             .into()
         } else {
             container(
-                image(self.images.for_kind(UiDeviceKind::Keyboard))
+                image(self.images.for_device(dev))
                     .content_fit(ContentFit::Contain)
                     .width(Length::Fixed(390.0))
                     .height(Length::Fixed(340.0)),

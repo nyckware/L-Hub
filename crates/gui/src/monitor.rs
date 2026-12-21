@@ -83,7 +83,21 @@ fn hardware_signature() -> (Vec<String>, String) {
         for entry in entries.flatten() {
             if let Some(name) = entry.file_name().to_str() {
                 if name.starts_with("hidraw") {
-                    hidraws.push(name.to_string());
+                    // Include sysfs power_supply online state so waking a sleeping wireless device
+                    // triggers an automatic UI refresh even when the USB dongle stayed plugged in.
+                    let mut tag = name.to_string();
+                    let ps_dir = std::path::Path::new("/sys/class/hidraw")
+                        .join(name)
+                        .join("device/power_supply");
+                    if let Ok(ps_entries) = fs::read_dir(&ps_dir) {
+                        for ps in ps_entries.flatten() {
+                            if let Ok(on) = fs::read_to_string(ps.path().join("online")) {
+                                tag.push(':');
+                                tag.push_str(on.trim());
+                            }
+                        }
+                    }
+                    hidraws.push(tag);
                 }
             }
         }

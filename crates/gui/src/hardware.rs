@@ -72,6 +72,7 @@ pub struct DetectedDevice {
     pub supports_polling_rate: bool,
     pub supports_rgb: bool,
     pub has_side_buttons: bool,
+    pub is_online: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -241,6 +242,8 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             ConnectionType::Bluetooth => "Bluetooth",
                             ConnectionType::Unknown => "HID",
                         };
+                        let is_online = usb_match.connection != ConnectionType::WirelessDongle
+                            || minfo.battery.is_some();
                         devices.push(DetectedDevice {
                             id: minfo.identity.id,
                             brand: "ASUS ROG".to_string(),
@@ -259,6 +262,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             supports_polling_rate: spec.supports_polling_rate,
                             supports_rgb: spec.supports_rgb,
                             has_side_buttons: spec.has_side_buttons,
+                            is_online,
                         });
                     }
                 }
@@ -283,6 +287,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             supports_polling_rate: spec.supports_polling_rate,
                             supports_rgb: spec.supports_rgb,
                             has_side_buttons: spec.has_side_buttons,
+                            is_online: true,
                         });
                     }
                 }
@@ -306,6 +311,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             supports_polling_rate: spec.supports_polling_rate,
                             supports_rgb: spec.supports_rgb,
                             has_side_buttons: spec.has_side_buttons,
+                            is_online: true,
                         });
                     }
                 }
@@ -329,6 +335,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             supports_polling_rate: spec.supports_polling_rate,
                             supports_rgb: spec.supports_rgb,
                             has_side_buttons: spec.has_side_buttons,
+                            is_online: true,
                         });
                     }
                 }
@@ -336,36 +343,36 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                     let is_dj_paired_slot = (0x4000..=0x4fff).contains(&pid);
                     let sysfs_power = read_sysfs_hidpp_power(&path);
 
-                    // For Logitech Unifying/Nano paired slots (0x4000..=0x4fff), skip devices
-                    // that the Linux hid-logitech-hidpp driver reports as offline (turned off).
-                    if is_dj_paired_slot {
+                    // Determine online state for Logitech Unifying/Nano/Bolt paired slots
+                    let is_online = if is_dj_paired_slot {
                         match sysfs_power {
-                            Some((false, _, _)) => continue,
-                            Some((true, _, _)) => {}
+                            Some((online, _, _)) => online,
                             None => {
-                                // Fallback: try HID++ ping on both 0xFF and slot 0x01
-                                let online = LogitechHidppDevice::open_path(&path, false)
+                                LogitechHidppDevice::open_path(&path, false)
                                     .map(|d| d.is_online())
                                     .unwrap_or(false)
                                     || LogitechHidppDevice::open_path(&path, true)
                                         .map(|d| d.is_online())
-                                        .unwrap_or(false);
-                                if !online {
-                                    continue;
-                                }
+                                        .unwrap_or(false)
                             }
                         }
-                    }
+                    } else {
+                        sysfs_power.map(|(online, _, _)| online).unwrap_or(true)
+                    };
 
                     let is_raw_receiver =
                         usb_match.connection == ConnectionType::WirelessDongle && !is_dj_paired_slot;
                     if let Ok(dev) = LogitechHidppDevice::open_path(&path, is_raw_receiver) {
-                        let (battery_percent, charging) = match sysfs_power {
-                            Some((_, pct, chg)) if pct.is_some() => (pct, chg),
-                            _ => match dev.read_battery() {
-                                Some((pct, chg)) => (Some(pct), chg),
-                                None => (None, false),
-                            },
+                        let (battery_percent, charging) = if !is_online {
+                            (None, false)
+                        } else {
+                            match sysfs_power {
+                                Some((_, pct, chg)) if pct.is_some() => (pct, chg),
+                                _ => match dev.read_battery() {
+                                    Some((pct, chg)) => (Some(pct), chg),
+                                    None => (None, false),
+                                },
+                            }
                         };
                         let conn_label = match usb_match.connection {
                             ConnectionType::Bluetooth => "Bluetooth",
@@ -399,6 +406,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             supports_polling_rate: spec.supports_polling_rate,
                             supports_rgb: spec.supports_rgb,
                             has_side_buttons: spec.has_side_buttons,
+                            is_online,
                         });
                     }
                 }
@@ -409,6 +417,9 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             peripherals_core::DeviceKind::Keyboard => UiDeviceKind::Keyboard,
                             _ => UiDeviceKind::Mouse,
                         };
+                        let is_online = usb_match.connection != ConnectionType::WirelessDongle
+                            || rinfo.battery_percent.is_some()
+                            || rinfo.dpi.is_some();
                         devices.push(DetectedDevice {
                             id: format!("razer-{pid:04x}-{path}"),
                             brand: "Razer".to_string(),
@@ -421,8 +432,8 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             } else {
                                 "USB (Razer HID)".to_string()
                             },
-                            battery_percent: rinfo.battery_percent,
-                            charging: rinfo.charging,
+                            battery_percent: if is_online { rinfo.battery_percent } else { None },
+                            charging: is_online && rinfo.charging,
                             voltage_mv: None,
                             filter_hint: None,
                             hid_path: Some(path),
@@ -431,6 +442,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                             supports_polling_rate: spec.supports_polling_rate,
                             supports_rgb: spec.supports_rgb,
                             has_side_buttons: spec.has_side_buttons,
+                            is_online,
                         });
                     }
                 }
@@ -462,6 +474,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
             supports_polling_rate: false,
             supports_rgb: true,
             has_side_buttons: false,
+            is_online: true,
         });
     }
 
@@ -500,6 +513,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                 supports_polling_rate: false,
                 supports_rgb: false,
                 has_side_buttons: false,
+                is_online: true,
             });
         } else if lower.contains("yeti") || lower.contains("blue") || lower.contains("snowball") {
             devices.push(DetectedDevice {
@@ -524,6 +538,7 @@ pub fn scan_devices() -> Vec<DetectedDevice> {
                 supports_polling_rate: false,
                 supports_rgb: false,
                 has_side_buttons: false,
+                is_online: true,
             });
         }
     }
@@ -1184,7 +1199,11 @@ pub fn build_diagnostic_report(devices: &[DetectedDevice], last_error: Option<&s
 
     if let Some(err) = last_error {
         if !err.trim().is_empty() {
-            let _ = writeln!(md, "\n### Last recorded error\n```\n{err}\n```");
+            let clean_err = match std::env::var("HOME") {
+                Ok(home) if !home.is_empty() => err.replace(&home, "~"),
+                _ => err.to_string(),
+            };
+            let _ = writeln!(md, "\n### Last recorded error\n```\n{clean_err}\n```");
         }
     }
 
@@ -1201,22 +1220,111 @@ pub fn build_diagnostic_report(devices: &[DetectedDevice], last_error: Option<&s
         }
     }
 
+    let catalog = DeviceCatalog::load();
+
     if let Ok(api) = hidapi::HidApi::new() {
-        let _ = writeln!(md, "\n### HID interfaces (anonymized)");
+        use std::collections::BTreeMap;
+
+        // Group all connected HID devices by (vid, pid) to keep reports compact & complete
+        let mut grouped: BTreeMap<(u16, u16), (String, String, Vec<String>, bool)> = BTreeMap::new();
         for dev in api.device_list() {
             let vid = dev.vendor_id();
-            if matches!(vid, 0x0b05 | 0x046d | 0xb58e | 0x1b1c | 0x1e71 | 0x1532) {
-                let prod = dev.product_string().unwrap_or("(unnamed)");
+            let pid = dev.product_id();
+            if vid == 0 && pid == 0 {
+                continue;
+            }
+            let mfg = dev
+                .manufacturer_string()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let prod = dev
+                .product_string()
+                .unwrap_or("(unnamed)")
+                .trim()
+                .to_string();
+            let recognized = catalog.find_by_usb(vid, pid).is_some();
+            let iface_tag = format!(
+                "if{}:0x{:04x}/0x{:04x}",
+                dev.interface_number(),
+                dev.usage_page(),
+                dev.usage()
+            );
+
+            let entry = grouped
+                .entry((vid, pid))
+                .or_insert_with(|| (mfg.clone(), prod.clone(), Vec::new(), recognized));
+            if entry.0.is_empty() && !mfg.is_empty() {
+                entry.0 = mfg;
+            }
+            if entry.1 == "(unnamed)" && prod != "(unnamed)" {
+                entry.1 = prod;
+            }
+            if !entry.2.contains(&iface_tag) {
+                entry.2.push(iface_tag);
+            }
+        }
+
+        let unrecognized: Vec<_> = grouped
+            .iter()
+            .filter(|(_, (_, _, _, rec))| !*rec)
+            .collect();
+        let recognized: Vec<_> = grouped
+            .iter()
+            .filter(|(_, (_, _, _, rec))| *rec)
+            .collect();
+
+        let _ = writeln!(
+            md,
+            "\n### Unrecognized HID peripherals ({}) — candidates to add",
+            unrecognized.len()
+        );
+        if unrecognized.is_empty() {
+            let _ = writeln!(md, "- (none)");
+        } else {
+            for ((vid, pid), (mfg, prod, ifaces, _)) in unrecognized {
+                let label = if mfg.is_empty() {
+                    prod.clone()
+                } else {
+                    format!("{mfg} — {prod}")
+                };
                 let _ = writeln!(
                     md,
-                    "- `{:04x}:{:04x}` `{prod}` | iface={} | usage_page=`0x{:04x}` | usage=`0x{:04x}`",
-                    vid,
-                    dev.product_id(),
-                    dev.interface_number(),
-                    dev.usage_page(),
-                    dev.usage(),
+                    "- `{vid:04x}:{pid:04x}` **{label}** | `{}`",
+                    ifaces.join(", ")
                 );
             }
+        }
+
+        let _ = writeln!(md, "\n### Recognized HID interfaces ({})", recognized.len());
+        for ((vid, pid), (mfg, prod, ifaces, _)) in recognized {
+            let label = if mfg.is_empty() {
+                prod.clone()
+            } else {
+                format!("{mfg} — {prod}")
+            };
+            let _ = writeln!(
+                md,
+                "- `{vid:04x}:{pid:04x}` {label} | `{}`",
+                ifaces.join(", ")
+            );
+        }
+    }
+
+    // List connected ALSA audio cards (helps add new USB headsets / microphones)
+    let mut audio_lines = Vec::new();
+    for card in CardIter::new().flatten() {
+        let idx = card.get_index();
+        let name = card.get_name().unwrap_or_default();
+        let long_name = card.get_longname().unwrap_or_default();
+        if !name.is_empty() || !long_name.is_empty() {
+            audio_lines.push(format!("- `hw:{idx}` **{name}** ({long_name})"));
+        }
+    }
+    if !audio_lines.is_empty() {
+        let _ = writeln!(md, "\n### Connected audio cards (ALSA)");
+        for line in audio_lines {
+            let _ = writeln!(md, "{line}");
         }
     }
 
@@ -1275,8 +1383,7 @@ pub fn open_report_form(
         _ => "[Report] L-Hub issue / device report".to_string(),
     };
     let body = format!(
-        "### Problem description\n(Describe what happened and attach screenshots or images here)\n\n{snippet}\n\n*(Full diagnostic report saved to `{}`)*",
-        saved_path.display()
+        "### Problem description\n(Describe what happened and attach screenshots or images here)\n\n{snippet}\n\n*(Full diagnostic report saved locally to `~/l-hub-report.md`)*"
     );
 
     let url = format!(

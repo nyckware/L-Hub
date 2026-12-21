@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/Rust-2024-0891b2?style=flat-square&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/UI-iced-0891b2?style=flat-square&labelColor=1e293b" alt="iced UI" />
   <a href="https://github.com/nyckware/L-Hub/releases"><img src="https://img.shields.io/github/v/release/nyckware/L-Hub?style=flat-square&label=release&color=0891b2&labelColor=1e293b" alt="Latest Release" /></a>
+  <a href="https://ko-fi.com/nyckware"><img src="https://img.shields.io/badge/Donate-Ko--fi-0891b2?style=flat-square&labelColor=1e293b&logo=kofi&logoColor=white" alt="Donate on Ko-fi" /></a>
 </p>
 
 <p align="center">
@@ -23,7 +24,8 @@
   <a href="SUPPORTED_DEVICES.md">Supported Devices</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="docs/ARCHITECTURE.md">Technical Docs</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="#support">Donate</a>
 </p>
 
 ---
@@ -80,6 +82,15 @@ L-Hub is under active development and continuously expanding support across:
 | **G.Skill** | Trident Z RGB memory |
 
 See the complete list of verified, community, and experimental models in **[SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md)**.
+
+---
+
+## Support
+
+**L-Hub** is 100% free and open source. If you find it useful and want to support ongoing Linux development and testing with new peripherals, you can make a one-time or monthly contribution:
+
+- **[Ko-fi](https://ko-fi.com/nyckware)** — One-time or monthly donations (no account required).
+- **[GitHub Sponsors](https://github.com/sponsors/nyckware)** — One-time or monthly sponsorship directly on GitHub.
 
 ---
 

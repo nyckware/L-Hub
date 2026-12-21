@@ -19,6 +19,18 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-21
+
+### Added
+- **Community Support (Ko-fi & Sponsors):** Added a subtle, permanently dismissible **Donate** button in the top bar (saved in `settings.toml` once closed) and a dedicated **Support L-Hub** card in **Settings** linking to Ko-fi and GitHub Sponsors.
+- **Offline / Sleeping Wireless Device Cards:** Wireless peripherals whose USB dongle is connected while the device is asleep or powered off (ASUS ROG, Logitech Nano/Unifying/Bolt, Razer) now stay visible as dimmed, non-clickable **Offline** cards and automatically wake up as soon as the device becomes active (with an optional toggle in **Settings → Devices**).
+- **Unrecognized Device Discovery in Reports:** The in-app diagnostic report (`Settings → Send report`) now scans and groups **all** connected HID peripherals (any brand, with `VID:PID`, manufacturer, product name, and `usage_page` interfaces) plus all ALSA audio cards, separating unrecognized devices as ready-to-add candidates (while remaining 100% anonymized with zero serial numbers).
+
+### Changed
+- **Device Card Battery Icon:** Added a crisp vector battery icon next to the battery percentage pill on wireless/Bluetooth device cards (with green charging and red low-battery states).
+- **Mouse Back Button Navigation:** Pressing the mouse **Back** side button now closes open modals or navigates back to the Home dashboard from any device, Settings, RGB Sync, or Macros view.
+- **Dedicated Office Mouse & Keyboard Renders + Cleaner PNG Cutouts:** Added minimalist non-RGB renders for office mice and keyboards (`supports_rgb = false`) and removed white anti-aliasing halos around device image edges.
+
 ## [0.2.3] - 2026-12-21
 
 ### Added
