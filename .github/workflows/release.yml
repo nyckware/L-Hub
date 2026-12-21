@@ -98,6 +98,20 @@ jobs:
     needs: [build-deb, build-rpm]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          awk -v ver="$TAG" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            /^## \[/ && found { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            echo "Release v${TAG} — see [CHANGELOG.md](CHANGELOG.md) for details." > release_notes.md
+          fi
+
       - name: Download .deb artifact
         uses: actions/download-artifact@v4
         with:
@@ -114,4 +128,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: release_notes.md
